@@ -1,0 +1,189 @@
+package store
+
+import (
+	"database/sql"
+	"path/filepath"
+	"testing"
+
+	"kvr/internal/study"
+)
+
+func mustExec(t *testing.T, db *sql.DB, query string) {
+	t.Helper()
+	if _, err := db.Exec(query); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+func makeV1(t *testing.T, path string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	mustExec(t, db, schema)
+	mustExec(t, db, `INSERT INTO cards (term, translation, notes, due, interval, ease, reviews)
+ VALUES ('old', 'stary', '', 111, 3, 2.5, 2)`)
+	mustExec(t, db, "PRAGMA user_version=1")
+}
+
+func TestMigrateV1ToV2(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	path := filepath.Join(root, "v1.db")
+	makeV1(t, path)
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open v1 database: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	var version int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 2 {
+		t.Fatalf("user_version = %d (%v), want 2", version, err)
+	}
+	cards, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cards) != 1 {
+		t.Fatalf("migration reseeded: %d cards, want the 1 existing card", len(cards))
+	}
+	c := cards[0]
+	if c.Term != "old" || c.Translation != "stary" || c.Due != 111 || c.Interval != 3 || c.Ease != 2.5 || c.Reviews != 2 {
+		t.Fatalf("migration changed scheduling: %+v", c)
+	}
+	events, err := s.Events()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("migration fabricated history: %+v", events)
+	}
+
+	s.now = func() int64 { return 5000 }
+	if _, err := s.Review(c.ID, study.RatingGood); err != nil {
+		t.Fatalf("review after migration: %v", err)
+	}
+	events, err = s.Events()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ReviewEvent{{CardID: c.ID, At: 5000, Rating: study.RatingGood}}
+	if len(events) != 1 || events[0] != want[0] {
+		t.Fatalf("events = %+v, want %+v", events, want)
+	}
+}
+
+func TestOpenRejectsIncompatibleSchema(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*testing.T, *sql.DB)
+	}{
+		{"future version", func(t *testing.T, db *sql.DB) {
+			mustExec(t, db, "PRAGMA user_version=3")
+		}},
+		{"missing events table", func(t *testing.T, db *sql.DB) {
+			mustExec(t, db, "DROP TABLE review_events")
+		}},
+		{"missing event column", func(t *testing.T, db *sql.DB) {
+			mustExec(t, db, "DROP TABLE review_events")
+			mustExec(t, db, `CREATE TABLE review_events (
+	id INTEGER PRIMARY KEY AUTOINCREMENT, card_id INTEGER NOT NULL, at INTEGER NOT NULL)`)
+		}},
+		{"missing card column", func(t *testing.T, db *sql.DB) {
+			mustExec(t, db, "ALTER TABLE cards DROP COLUMN ease")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := openTestStore(t)
+			path := s.Settings().DBPath
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			db, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.mutate(t, db)
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Open(path); err == nil {
+				t.Fatal("Open accepted an incompatible database")
+			}
+		})
+	}
+}
+
+func TestOpenRejectsCorruptV1(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	path := filepath.Join(root, "v1.db")
+	makeV1(t, path)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "ALTER TABLE cards DROP COLUMN ease")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); err == nil {
+		t.Fatal("Open accepted a v1 database with a missing column")
+	}
+}
+
+func TestOpenRejectsForeignSchema(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	path := filepath.Join(root, "foreign.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "CREATE TABLE other (x INTEGER)")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); err == nil {
+		t.Fatal("Open accepted a non-KVR database")
+	}
+}
+
+func TestSetPathAcceptsV1Database(t *testing.T) {
+	s := openTestStore(t)
+	path := filepath.Join(t.TempDir(), "v1.db")
+	makeV1(t, path)
+	if err := s.SetPath(path); err != nil {
+		t.Fatalf("SetPath rejected a compatible v1 database: %v", err)
+	}
+}
+
+func TestSetPathProbeRollsBack(t *testing.T) {
+	s := openTestStore(t)
+	next := filepath.Join(t.TempDir(), "next.db")
+	if err := s.SetPath(next); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var version, objects int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema").Scan(&objects); err != nil {
+		t.Fatal(err)
+	}
+	if version != 0 || objects != 0 {
+		t.Fatalf("validation probe committed: user_version %d, %d schema objects", version, objects)
+	}
+}

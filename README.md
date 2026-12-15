@@ -19,6 +19,10 @@ Choose **English → Polish** or **Polish → English** and a mode.
 
 Rate with **1** Again, **2** Hard, **3** Good or **4** Easy. Only rating changes the schedule. Both directions share the same review history. This browser remembers your choices.
 
+## Stats
+
+Stats shows your review history grouped by the browser's local day. Recall is the percentage of ratings other than Again. Every rating records an event with the card ID, time and rating. Events stay after you delete a card and never include its text. Only reviews made after the upgrade to schema version 2 appear. KVR does not invent history for earlier reviews.
+
 ## Build and check
 
 ```sh
@@ -77,7 +81,7 @@ Compose creates a separate named volume at `/state`. The default database is `/s
 
 ### Back up and upgrade
 
-Stop KVR before copying the volume contents. Run these commands from the same Compose project directory.
+Stop KVR before copying the volume contents. Back up before upgrading. The database migrates to schema version 2 on first start and older releases cannot read it. Run these commands from the same Compose project directory.
 
 ```sh
 docker compose stop kvr
@@ -100,6 +104,8 @@ db_path = "/Users/me/Google Drive/KVR/flashcards.db"
 ```
 
 For temporary selection use `./kvr -db "/absolute/path/cards.db"` or KVR_DB. To change port use `./kvr -addr 127.0.0.1:9090`.
+
+The first start of this release migrates the database to schema version 2 in one atomic transaction. Older releases cannot read version 2 databases. Back up before upgrading. Stop KVR and copy the closed database file to a safe place.
 
 Prefer a local disk. For a synced folder, mark the file available offline and pause sync during use. Run one instance on one machine at a time. Close it and finish syncing before opening elsewhere. Keep separate backups. SQLite locking cannot coordinate independent cloud copies. Avoid streaming and network filesystems. Anyone with local access to the port can read and modify cards and select database paths.
 

@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 
-async function study(browser, url) {
+async function study(browser, url, moonId) {
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -55,6 +55,34 @@ async function study(browser, url) {
   await input.waitFor();
   await page.click('#answer-skip');
   assert.equal(await result(), 'skipped');
+
+  const statsResponse = page.waitForResponse(response =>
+    response.request().method() === 'GET' && response.url() === url + '/api/stats' && response.ok());
+  await page.click('[data-view="stats"]');
+  const events = await (await statsResponse).json();
+  assert(Array.isArray(events));
+  assert.equal(events.length, 4);
+  for (const event of events) {
+    assert.deepEqual(Object.keys(event).sort(), ['at', 'cardId', 'rating']);
+    assert(Number.isInteger(event.at));
+    assert(Number.isInteger(event.rating) && event.rating >= 1 && event.rating <= 4);
+  }
+  for (let i = 1; i < events.length; i += 1) assert(events[i - 1].at <= events[i].at);
+  const collection = await (await page.request.get(url + '/api/cards')).json();
+  const idOf = term => collection.find(card => card.term === term).id;
+  assert.deepEqual(events.map(({ cardId, rating }) => ({ cardId, rating })), [
+    { cardId: moonId, rating: 3 },
+    { cardId: moonId, rating: 1 },
+    { cardId: idOf('Serendipity'), rating: 3 },
+    { cardId: idOf('Resilience'), rating: 1 },
+  ]);
+  await page.waitForSelector('[data-view="stats"][aria-current="page"]');
+  await page.waitForSelector('#stat-reviews', { state: 'visible' });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.equal(await page.textContent('#stat-reviews'), '4');
+  assert.equal(await page.textContent('#stat-recall'), '50%');
+  assert.equal(await page.textContent('#stat-unique'), '3');
+
   await page.click('[data-view="cards"]');
   await page.click('#add-card-btn');
   await page.fill('#term-input', 'Autumn');
@@ -87,7 +115,7 @@ async function study(browser, url) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   try {
-    await study(browser, process.argv[2]);
+    await study(browser, process.argv[2], Number(process.argv[3]));
     console.log('Study browser checks passed');
   } finally {
     await browser.close();

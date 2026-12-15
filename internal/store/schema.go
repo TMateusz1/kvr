@@ -13,6 +13,13 @@ const schema = `CREATE TABLE IF NOT EXISTS cards (
 	reviews     INTEGER NOT NULL
 )`
 
+const reviewEventsSchema = `CREATE TABLE review_events (
+	id      INTEGER PRIMARY KEY AUTOINCREMENT,
+	card_id INTEGER NOT NULL,
+	at      INTEGER NOT NULL,
+	rating  INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 4)
+)`
+
 var seeds = [][2]string{
 	{"Serendipity", "Szczęśliwy traf"},
 	{"Resilience", "Odporność"},
@@ -30,15 +37,12 @@ func (s *Store) initSchema() error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var exists int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'cards'`).Scan(&exists); err != nil {
+	var version int
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(schema); err != nil {
-		return err
-	}
-	if exists == 0 {
-		if _, err := tx.Exec("PRAGMA user_version=1"); err != nil {
+	if version == 0 {
+		if _, err := tx.Exec(schema); err != nil {
 			return err
 		}
 		now := s.now()
@@ -49,6 +53,14 @@ func (s *Store) initSchema() error {
 			); err != nil {
 				return err
 			}
+		}
+	}
+	if version < 2 {
+		if _, err := tx.Exec(reviewEventsSchema); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version=2"); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()

@@ -1,0 +1,89 @@
+process.env.TZ = 'Europe/Warsaw'; // pin the zone so DST assertions hold on any host
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { addDays, dayKey, startOfDay, periodStart, dailyCounts, currentStreak,
+  bestStreak, summarize, difficultCards, forecast, maturity } from '../web/src/stats.js';
+
+const secs = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime() / 1000;
+const ev = (cardId, at, rating) => ({ cardId, at, rating });
+
+test('spring DST keeps reviews on their local day', () => {
+  const counts = dailyCounts([ev(1, secs(2026, 3, 28, 23), 3), ev(1, secs(2026, 3, 29, 0), 3), ev(1, secs(2026, 3, 29, 23), 4)]);
+  assert.equal(counts.get('2026-03-28'), 1);
+  assert.equal(counts.get('2026-03-29'), 2);
+  assert.equal(dayKey(addDays(new Date(2026, 2, 28), 1)), '2026-03-29');
+  assert.equal(startOfDay(new Date(2026, 2, 29, 12)).getHours(), 0);
+});
+
+test('autumn 25-hour day stays one local day', () => {
+  const counts = dailyCounts([ev(1, secs(2026, 10, 25, 0), 3), ev(1, secs(2026, 10, 25, 23), 3), ev(1, secs(2026, 10, 26, 1), 3)]);
+  assert.equal(counts.get('2026-10-25'), 2);
+  assert.equal(counts.get('2026-10-26'), 1);
+  assert.equal(dayKey(addDays(new Date(2026, 9, 25), 1)), '2026-10-26');
+});
+
+test('streaks cross DST and month ends, gaps reset', () => {
+  const days = new Set(['2026-03-29', '2026-03-30', '2026-03-31', '2026-04-01']);
+  assert.equal(currentStreak(days, new Date(2026, 3, 1)), 4);
+  assert.equal(currentStreak(new Set(['2026-03-30', '2026-03-31']), new Date(2026, 3, 1)), 2);
+  assert.equal(currentStreak(new Set(['2026-03-30']), new Date(2026, 3, 1)), 0);
+  assert.equal(bestStreak(new Set(['2026-03-20', '2026-03-29', '2026-03-30', '2026-03-31', '2026-04-01', '2026-04-03'])), 4);
+});
+
+test('periodStart window, earliest event and empty all', () => {
+  const today = new Date(2026, 3, 1, 15);
+  assert.equal(dayKey(periodStart('7', [], today)), '2026-03-26');
+  assert.equal(dayKey(periodStart('all', [ev(1, secs(2026, 3, 29, 1), 3)], today)), '2026-03-29');
+  assert.equal(dayKey(periodStart('all', [], today)), '2026-04-01');
+});
+
+test('recall is non-Again percentage, empty stats are zero', () => {
+  const empty = summarize([]);
+  assert.equal(empty.total, 0);
+  assert.equal(empty.recall, 0);
+  const s = summarize([ev(1, secs(2026, 3, 29, 10), 1), ev(1, secs(2026, 3, 29, 11), 3), ev(2, secs(2026, 3, 30, 10), 4)]);
+  assert.equal(s.recall, 67);
+  assert.equal(s.uniqueCards, 2);
+  assert.equal(s.activeDays, 2);
+  assert.equal(s.best, 2);
+});
+
+test('forecast folds overdue into today, buckets are half-open', () => {
+  const today = new Date(2026, 2, 29, 18);
+  const cards = [
+    { id: 1, due: secs(2026, 3, 29, 0) - 3600 },
+    { id: 2, due: secs(2026, 3, 29, 1) },
+    { id: 3, due: secs(2026, 3, 30, 0) },
+  ];
+  const buckets = forecast(cards, today, 2);
+  assert.equal(buckets[0].count, 2);
+  assert.equal(buckets[0].today, true);
+  assert.equal(buckets[1].key, '2026-03-30');
+  assert.equal(buckets[1].count, 1);
+});
+
+test('difficultCards ranks Again ratio and labels deleted cards', () => {
+  const events = [ev(1, 100, 1), ev(1, 200, 1), ev(1, 300, 3), ev(2, 400, 1), ev(2, 500, 3), ev(3, 600, 1), ev(4, 700, 3), ev(4, 800, 3)];
+  const rows = difficultCards(events, [{ id: 1, term: 'ser' }]);
+  assert.deepEqual(rows.map((r) => r.id), [1, 2]);
+  assert.equal(rows[0].term, 'ser');
+  assert.equal(rows[0].pct, 67);
+  assert.equal(rows[1].deleted, true);
+  assert.equal(rows[1].term, 'Deleted card #2');
+  assert.equal(rows[1].pct, 50);
+});
+
+test('maturity buckets at 7/21 days, averages skip fresh cards', () => {
+  const m = maturity([
+    { id: 1, reviews: 0, interval: 0, ease: 2.5 },
+    { id: 2, reviews: 2, interval: 3, ease: 2.5 },
+    { id: 3, reviews: 5, interval: 7, ease: 2.4 },
+    { id: 4, reviews: 9, interval: 21, ease: 2.6 },
+  ]);
+  assert.deepEqual(m.buckets, { fresh: 1, learning: 1, young: 1, mature: 1 });
+  assert.equal(m.lifetime, 16);
+  assert.equal(m.avgInterval, '10.3 d');
+  assert.equal(m.avgEase, '2.50');
+  assert.equal(maturity([]).avgInterval, '—');
+  assert.equal(maturity([]).avgEase, '—');
+});

@@ -455,6 +455,7 @@ func TestMethodNotAllowed(t *testing.T) {
 		{http.MethodGet, "/api/cards/1", "PUT, DELETE"},
 		{http.MethodPost, "/api/cards/1", "PUT, DELETE"},
 		{http.MethodGet, "/api/cards/1/review", "POST"},
+		{http.MethodPost, "/api/stats", "GET"},
 		{http.MethodPost, "/api/settings", "GET, PUT"},
 		{http.MethodDelete, "/api/settings", "GET, PUT"},
 	} {

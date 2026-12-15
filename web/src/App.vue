@@ -3,10 +3,11 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { api } from './api'
 import Study from './Study.vue'
 import Cards from './Cards.vue'
+import Stats from './Stats.vue'
 import Settings from './Settings.vue'
 import CardEditor from './CardEditor.vue'
 
-const tabs = { study: 'Study', cards: 'Cards', settings: 'Settings' }
+const tabs = { study: 'Study', cards: 'Cards', stats: 'Stats', settings: 'Settings' }
 const view = ref('study')
 const cards = ref([])
 const settings = ref(null)
@@ -63,6 +64,7 @@ async function savePath(path) {
   settings.value = await api.savePath(path)
   notify('Path saved. Restart KVR to switch databases.')
 }
+const loadStats = () => api.stats()
 function shortcut(event) {
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
   if (event.target.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return
@@ -83,6 +85,7 @@ onUnmounted(() => document.removeEventListener('keydown', shortcut))
     <defs>
       <symbol id="i-study" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></symbol>
       <symbol id="i-cards" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+      <symbol id="i-stats" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
       <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
@@ -137,6 +140,7 @@ onUnmounted(() => document.removeEventListener('keydown', shortcut))
            @add="openEditor()" @browse="view = 'cards'" @error="report" />
     <Cards :active="view === 'cards'" :cards="cards" :remove="remove"
            @edit="openEditor" @add="openEditor()" @error="report" />
+    <Stats :active="view === 'stats'" :cards="cards" :load="loadStats" @error="report" />
     <Settings v-if="view === 'settings'" :settings="settings" :save="savePath" @error="report" />
     <CardEditor ref="editor" :save="save" />
   </main>

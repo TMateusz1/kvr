@@ -22,7 +22,7 @@ func validateDBPath(path string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec("PRAGMA user_version=1"); err != nil {
+	if _, err := tx.Exec("PRAGMA user_version=2"); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("%q is not writable: %w", path, err)
 	}
@@ -81,15 +81,32 @@ func prepare(db *sql.DB) error {
 	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema").Scan(&objects); err != nil {
 		return err
 	}
-	if version == 1 {
-		rows, err := db.Query("SELECT " + cardColumns + " FROM cards LIMIT 0")
-		if err != nil {
+	switch version {
+	case 0:
+		if objects != 0 {
+			return fmt.Errorf("select an empty file or a KVR database")
+		}
+	case 1:
+		if err := checkColumns(db, cardColumns, "cards"); err != nil {
 			return err
 		}
-		if err = rows.Close(); err != nil {
+		// An unrelated object with this name would make the v2 migration
+		// silently skip creating the real review history table.
+		var conflicts int
+		if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name = 'review_events' COLLATE NOCASE").Scan(&conflicts); err != nil {
 			return err
 		}
-	} else if version != 0 || objects != 0 {
+		if conflicts != 0 {
+			return fmt.Errorf("database already has an object named review_events")
+		}
+	case 2:
+		if err := checkColumns(db, cardColumns, "cards"); err != nil {
+			return err
+		}
+		if err := checkColumns(db, reviewEventColumns, "review_events"); err != nil {
+			return err
+		}
+	default:
 		return fmt.Errorf("select an empty file or a KVR database")
 	}
 	var mode string
@@ -100,4 +117,12 @@ func prepare(db *sql.DB) error {
 		return fmt.Errorf("could not enable DELETE journaling")
 	}
 	return nil
+}
+
+func checkColumns(db *sql.DB, columns, table string) error {
+	rows, err := db.Query("SELECT " + columns + " FROM " + table + " LIMIT 0")
+	if err != nil {
+		return err
+	}
+	return rows.Close()
 }

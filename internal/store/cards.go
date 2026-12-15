@@ -46,7 +46,8 @@ func (s *Store) Delete(id int64) error {
 	return s.db.QueryRow("DELETE FROM cards WHERE id=? RETURNING id", id).Scan(&id)
 }
 
-// Review reschedules a card transactionally for rating 1 (again) to 4 (easy).
+// Review reschedules a card and records a review event in one transaction
+// for rating 1 (again) to 4 (easy).
 func (s *Store) Review(id int64, rating int) (study.Card, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -57,12 +58,16 @@ func (s *Store) Review(id int64, rating int) (study.Card, error) {
 	if err != nil {
 		return study.Card{}, err
 	}
-	next, err := study.Schedule(c, rating, s.now())
+	now := s.now()
+	next, err := study.Schedule(c, rating, now)
 	if err != nil {
 		return study.Card{}, err
 	}
 	if _, err := tx.Exec(`UPDATE cards SET due = ?, interval = ?, ease = ?, reviews = ? WHERE id = ?`,
 		next.Due, next.Interval, next.Ease, next.Reviews, id); err != nil {
+		return study.Card{}, err
+	}
+	if _, err := tx.Exec(`INSERT INTO review_events (card_id, at, rating) VALUES (?, ?, ?)`, id, now, rating); err != nil {
 		return study.Card{}, err
 	}
 	if err := tx.Commit(); err != nil {

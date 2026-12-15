@@ -12,6 +12,7 @@ async function request(path, method = 'GET', body) {
 
 export const api = {
   cards: () => request('cards'),
+  stats: () => request('stats'),
   settings: () => request('settings'),
   savePath: dbPath => request('settings', 'PUT', { dbPath }),
   create: card => request('cards', 'POST', card),

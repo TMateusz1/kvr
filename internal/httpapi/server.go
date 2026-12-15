@@ -28,6 +28,7 @@ func New(s *store.Store, assets fs.FS) http.Handler {
 		api.Put("/cards/{id}", srv.updateCard)
 		api.Delete("/cards/{id}", srv.deleteCard)
 		api.Post("/cards/{id}/review", srv.reviewCard)
+		api.Get("/stats", srv.stats)
 		api.Get("/settings", srv.getSettings)
 		api.Put("/settings", srv.updateSettings)
 		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
@@ -50,6 +51,15 @@ func New(s *store.Store, assets fs.FS) http.Handler {
 	r.Get("/*", files.ServeHTTP)
 	r.Head("/*", files.ServeHTTP)
 	return r
+}
+
+func (s *server) stats(w http.ResponseWriter, _ *http.Request) {
+	events, err := s.store.Events()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list stats")
+		return
+	}
+	writeJSON(w, http.StatusOK, events)
 }
 
 func (s *server) getSettings(w http.ResponseWriter, _ *http.Request) {
