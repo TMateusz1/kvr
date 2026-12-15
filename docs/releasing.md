@@ -1,6 +1,10 @@
 # Publishing KVR
 
-[CI and release](workflows/ci.yml) runs on pull requests, pushes to `main` or `master`, and pushes of tags starting with `v`. The verification job uses a read-only GitHub token. The release job runs only for a tag push after verification succeeds. No external service or paid runner is required. Standard GitHub-hosted Linux runners are free for public repositories. Private repositories use the account's included allowance, so check [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and set a spending limit if needed.
+[CI](../.github/workflows/ci.yml) tests pull requests and pushes to `main` or `master`. [Release](../.github/workflows/release.yml) runs on pushed `v*` tags. Both call the same [read-only verification workflow](../.github/workflows/verify.yml) on their own commit. This checks even a tag that points to a commit outside the default branch.
+
+Only the release job receives write permission and Docker Hub credentials. It runs after verification and publishes stable version tags. Neither workflow deploys the application. Updating a running instance is a manual operation.
+
+Standard GitHub-hosted Linux runners are free for public repositories. Private repositories use the account's included allowance, so check [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and set a spending limit if needed.
 
 ## One-time setup
 

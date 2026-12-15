@@ -1,5 +1,13 @@
 # KVR · Key-Value Repeater
 
+> **AI Slop** · Built with Codex and Qwen. The flashcards are yours to memorize.
+
+KVR is a local English–Polish flashcard app with spaced repetition. Practice in either direction by revealing the answer or typing it from memory.
+
+## Quick start
+
+Download and extract the [latest release](https://github.com/TMateusz1/kvr/releases/latest) for your platform, or [build from source](#build-and-check). Both give you a single `kvr` executable.
+
 Run `./kvr` and open http://127.0.0.1:8787 in your browser. Stop with Ctrl+C. The executable contains the whole UI and SQLite engine. No account or network service is required.
 
 ## Study
@@ -77,4 +85,4 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for storage, scheduling and extension poi
 
 ## Releases
 
-See [Publishing KVR](.github/RELEASING.md) for the GitHub Actions setup, Docker Hub credentials, release tags, local packaging checks and deployment of a pinned image.
+See [Publishing KVR](docs/releasing.md) for the GitHub Actions setup, Docker Hub credentials, release tags, local packaging checks and deployment of a pinned image.
