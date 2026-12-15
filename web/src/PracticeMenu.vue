@@ -60,35 +60,35 @@ const nextDueText = computed(() => {
 </script>
 
 <template>
-  <section class="practice-menu" aria-label="Bonus practice">
-    <div class="practice-head">
-      <h3 class="practice-title">
+  <section class="practice-menu flex w-full flex-col gap-3.5 text-left" aria-label="Bonus practice">
+    <div class="flex flex-col gap-1.5">
+      <h3 class="practice-title m-0 flex items-center gap-2">
         <svg class="icon" aria-hidden="true"><use href="#i-study"/></svg>
         Bonus practice
       </h3>
-      <p class="practice-note">
+      <p class="practice-note m-0 flex items-start gap-[7px]">
         <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
         Ratings count toward your stats. Your review schedule stays untouched.
       </p>
     </div>
 
-    <dl class="practice-facts">
-      <div>
+    <dl class="practice-facts m-0 flex flex-wrap gap-x-[26px] gap-y-2.5">
+      <div class="flex flex-col gap-0.5">
         <dt>Next due</dt>
         <dd id="practice-next-due">{{ nextDueText }}</dd>
       </div>
-      <div>
+      <div class="flex flex-col gap-0.5">
         <dt>Today</dt>
         <dd id="practice-today-count">{{ todayCount }} scheduled review{{ todayCount === 1 ? '' : 's' }}</dd>
       </div>
-      <div>
+      <div class="flex flex-col gap-0.5">
         <dt>Recall today</dt>
         <dd id="practice-today-recall">{{ todayRecall }}</dd>
       </div>
     </dl>
 
-    <div class="practice-grid" role="group" aria-label="Practice modes">
-      <button v-for="m in options" :key="m.mode" type="button" class="practice-btn"
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5" role="group" aria-label="Practice modes">
+      <button v-for="m in options" :key="m.mode" type="button" class="practice-btn items-center gap-x-2 gap-y-1"
               :id="m.mode === 'all' ? 'practice-all-btn' : null"
               :data-practice="m.mode" :disabled="m.disabled"
               :title="m.summary"
@@ -105,45 +105,24 @@ const nextDueText = computed(() => {
 
 <style scoped>
 .practice-menu {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
   padding: 20px;
-  text-align: left;
   background: var(--obsidian);
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 
-.practice-head { display: flex; flex-direction: column; gap: 6px; }
 .practice-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
   font-size: 0.95rem;
   letter-spacing: -0.01em;
 }
 .practice-title .icon { color: var(--orange); }
 .practice-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 0;
   font-size: 0.8rem;
   color: var(--muted);
   line-height: 1.5;
 }
 .practice-note .icon { width: 15px; height: 15px; color: var(--orange); margin-top: 2px; }
 
-.practice-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 26px;
-  margin: 0;
-}
-.practice-facts div { display: flex; flex-direction: column; gap: 2px; }
 .practice-facts dt {
   font-size: 0.68rem;
   font-weight: 700;
@@ -153,20 +132,12 @@ const nextDueText = computed(() => {
 }
 .practice-facts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-.practice-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
-}
-
 .practice-btn {
   display: grid;
   grid-template-columns: auto 1fr auto;
   grid-template-areas:
     "icon name count"
     "hint hint hint";
-  align-items: center;
-  gap: 4px 8px;
   padding: 12px 14px;
   font: inherit;
   color: var(--text);

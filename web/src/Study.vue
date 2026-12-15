@@ -1,5 +1,6 @@
 <script setup>
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { useEventListener } from '@vueuse/core';
 import { fmtDue, now } from './time.js';
 import { practicePool, endlessPick } from './practice.js';
 import WordStats from './WordStats.vue';
@@ -357,25 +358,23 @@ function onKeydown(e) {
 
 startSession('due');
 
-onMounted(() => document.addEventListener('keydown', onKeydown));
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', onKeydown);
-  stopClock();
-});
+useEventListener(document, 'keydown', onKeydown);
+onBeforeUnmount(stopClock);
 </script>
 
 <template>
-  <section id="view-study" class="view study-view" aria-label="Study" :hidden="!active">
-    <div class="study-column">
-      <div class="study-controls">
-        <div class="control-field">
+  <section id="view-study" class="relative flex min-h-[calc(100vh_-_56px)] flex-col overflow-hidden"
+           aria-label="Study" :hidden="!active">
+    <div class="study-column mx-auto flex w-full max-w-[710px] flex-col gap-[22px] px-5 pb-8 pt-[clamp(22px,4vh,60px)]">
+      <div class="study-controls flex flex-wrap items-end gap-x-4 gap-y-3">
+        <div class="control-field flex flex-col gap-1.5">
           <label for="study-direction">Direction</label>
           <select id="study-direction" v-model="direction" autocomplete="off">
             <option value="en-pl">English → Polish</option>
             <option value="pl-en">Polish → English</option>
           </select>
         </div>
-        <div class="control-field">
+        <div class="control-field flex flex-col gap-1.5">
           <label for="study-mode">Mode</label>
           <select id="study-mode" v-model="mode" autocomplete="off">
             <option value="reveal">Reveal</option>
@@ -384,19 +383,19 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div id="practice-bar" class="practice-bar" :hidden="!isPractice || !currentCard">
+      <div id="practice-bar" class="practice-bar flex items-center gap-3" :hidden="!isPractice || !currentCard">
         <svg class="icon practice-bar-icon" aria-hidden="true"><use href="#i-study"/></svg>
-        <div class="practice-bar-text">
+        <div class="practice-bar-text flex flex-1 flex-col gap-0.5">
           <span id="practice-title" class="practice-bar-title">{{ practiceTitle }}</span>
           <span class="practice-bar-note">{{ practiceNote }}</span>
         </div>
-        <button type="button" id="stop-practice" class="btn btn-ghost practice-stop" :disabled="busy" @click="stopPractice">
+        <button type="button" id="stop-practice" class="btn btn-ghost practice-stop flex-none" :disabled="busy" @click="stopPractice">
           <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span>Stop practice</span><kbd>Esc</kbd>
         </button>
       </div>
 
-      <div id="study-progress" class="study-progress" :hidden="!currentCard">
-        <div class="progress-text">
+      <div id="study-progress" class="flex flex-col gap-2" :hidden="!currentCard">
+        <div class="progress-text flex justify-between">
           <span id="progress-label">{{ progressLabel }}</span>
           <span id="progress-count" class="progress-count">{{ progressCount }}</span>
         </div>
@@ -407,16 +406,16 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div id="card-scene" class="card-scene" :hidden="!currentCard">
-        <button type="button" id="flashcard" ref="flashcard" class="flashcard" :class="{ flipped }"
+      <div id="card-scene" class="flex flex-col gap-5" :hidden="!currentCard">
+        <button type="button" id="flashcard" ref="flashcard" class="flashcard block w-full" :class="{ flipped }"
                 :aria-pressed="String(flipped)" :aria-disabled="String(isWrite)" :tabindex="isWrite ? -1 : 0"
                 :aria-label="cardAriaLabel" @click="flip">
-          <span id="flashcard-inner" ref="flashcardInner" class="flashcard-inner">
-            <span class="face front">
+          <span id="flashcard-inner" ref="flashcardInner" class="flashcard-inner relative block h-full min-h-[inherit] w-full">
+            <span class="face front absolute inset-0 flex flex-col items-center justify-center gap-3.5">
               <span class="lang-label">{{ frontLang }}</span>
               <span id="card-term" class="term" :lang="promptLang"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ prompt }}</WordStats></span>
             </span>
-            <span class="face back">
+            <span class="face back absolute inset-0 flex flex-col items-center justify-center gap-3.5">
               <span class="lang-label">{{ backLang }}</span>
               <span id="card-translation" class="term" :lang="answerLang"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ answer }}</WordStats></span>
               <span id="card-notes" class="notes">{{ notesText }}</span>
@@ -424,11 +423,12 @@ onBeforeUnmount(() => {
           </span>
         </button>
 
-        <form id="answer-form" class="answer-form" :hidden="!isWrite || flipped || !currentCard"
+        <form id="answer-form" class="answer-form flex flex-col gap-2" :hidden="!isWrite || flipped || !currentCard"
               @submit.prevent="checkAnswer">
           <label for="answer-input">Type the translation</label>
-          <div class="answer-row">
+          <div class="answer-row flex gap-2.5">
             <input type="text" id="answer-input" ref="answerInput" v-model="typed" :lang="answerLang"
+                   class="h-[46px] min-w-0 flex-1"
                    autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" :placeholder="placeholder">
             <button type="submit" id="answer-check-btn" class="btn btn-primary">
               <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>
@@ -439,7 +439,7 @@ onBeforeUnmount(() => {
           </div>
         </form>
 
-        <div class="study-actions" :hidden="flipped || isWrite">
+        <div class="flex justify-center" :hidden="flipped || isWrite">
           <button type="button" id="flip-btn" class="btn btn-primary" @click="flip">
             <svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg>
             <span id="flip-label">{{ flipLabel }}</span>
@@ -450,27 +450,27 @@ onBeforeUnmount(() => {
         <p id="answer-feedback" class="answer-feedback" role="status" :hidden="!feedbackResult"
            :data-result="feedbackResult || null">{{ feedbackText }}</p>
 
-        <div id="rating-row" class="rating-row" role="group" aria-label="Rate your recall" :hidden="!flipped">
-          <button type="button" class="rate-btn rate-again" data-rating="1" :disabled="busy" @click="rate(1)">
+        <div id="rating-row" class="rating-row grid grid-cols-[repeat(4,1fr)] gap-2.5" role="group" aria-label="Rate your recall" :hidden="!flipped">
+          <button type="button" class="rate-btn rate-again flex flex-col items-center gap-[5px]" data-rating="1" :disabled="busy" @click="rate(1)">
             <kbd>1</kbd><span class="rate-name">Again</span><span class="rate-hint" v-if="!isPractice">10 min</span>
           </button>
-          <button type="button" class="rate-btn rate-hard" data-rating="2" :disabled="busy" @click="rate(2)">
+          <button type="button" class="rate-btn rate-hard flex flex-col items-center gap-[5px]" data-rating="2" :disabled="busy" @click="rate(2)">
             <kbd>2</kbd><span class="rate-name">Hard</span><span class="rate-hint" v-if="!isPractice">shorter</span>
           </button>
-          <button type="button" class="rate-btn rate-good" data-rating="3" :disabled="busy" @click="rate(3)">
+          <button type="button" class="rate-btn rate-good flex flex-col items-center gap-[5px]" data-rating="3" :disabled="busy" @click="rate(3)">
             <kbd>3</kbd><span class="rate-name">Good</span><span class="rate-hint" v-if="!isPractice">on time</span>
           </button>
-          <button type="button" class="rate-btn rate-easy" data-rating="4" :disabled="busy" @click="rate(4)">
+          <button type="button" class="rate-btn rate-easy flex flex-col items-center gap-[5px]" data-rating="4" :disabled="busy" @click="rate(4)">
             <kbd>4</kbd><span class="rate-name">Easy</span><span class="rate-hint" v-if="!isPractice">longer</span>
           </button>
         </div>
       </div>
 
-      <div id="study-empty" class="state-panel" :hidden="!showEmpty">
+      <div id="study-empty" class="state-panel flex flex-col items-center gap-3.5 text-center" :hidden="!showEmpty">
         <svg class="state-icon" aria-hidden="true"><use href="#i-check-circle"/></svg>
         <h2 id="study-empty-title">{{ emptyTitle }}</h2>
         <p id="study-empty-text">{{ emptyText }}</p>
-        <div class="state-actions">
+        <div class="mt-1.5 flex flex-wrap justify-center gap-2.5">
           <button type="button" id="resume-due-btn" class="btn btn-primary"
                   v-if="showEmpty && dueNowCount > 0" @click="startSession('due')">
             <svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg>
@@ -485,17 +485,17 @@ onBeforeUnmount(() => {
                       :now-seconds="clock" @start="startSession"/>
       </div>
 
-      <div id="study-summary" class="state-panel" :hidden="!showSummary">
+      <div id="study-summary" class="state-panel flex flex-col items-center gap-3.5 text-center" :hidden="!showSummary">
         <svg class="state-icon" aria-hidden="true"><use href="#i-check-circle"/></svg>
         <h2>Session complete</h2>
         <p id="summary-total">{{ summaryTotal }}</p>
-        <div class="summary-grid" v-if="session" aria-label="Session results">
-          <div class="summary-cell rate-again"><span id="sum-1" class="summary-num">{{ session.counts[1] }}</span><span class="summary-name">Again</span></div>
-          <div class="summary-cell rate-hard"><span id="sum-2" class="summary-num">{{ session.counts[2] }}</span><span class="summary-name">Hard</span></div>
-          <div class="summary-cell rate-good"><span id="sum-3" class="summary-num">{{ session.counts[3] }}</span><span class="summary-name">Good</span></div>
-          <div class="summary-cell rate-easy"><span id="sum-4" class="summary-num">{{ session.counts[4] }}</span><span class="summary-name">Easy</span></div>
+        <div class="summary-grid mt-1 grid w-full max-w-[420px] grid-cols-[repeat(4,1fr)] gap-2.5" v-if="session" aria-label="Session results">
+          <div class="summary-cell rate-again flex flex-col gap-0.5"><span id="sum-1" class="summary-num">{{ session.counts[1] }}</span><span class="summary-name">Again</span></div>
+          <div class="summary-cell rate-hard flex flex-col gap-0.5"><span id="sum-2" class="summary-num">{{ session.counts[2] }}</span><span class="summary-name">Hard</span></div>
+          <div class="summary-cell rate-good flex flex-col gap-0.5"><span id="sum-3" class="summary-num">{{ session.counts[3] }}</span><span class="summary-name">Good</span></div>
+          <div class="summary-cell rate-easy flex flex-col gap-0.5"><span id="sum-4" class="summary-num">{{ session.counts[4] }}</span><span class="summary-name">Easy</span></div>
         </div>
-        <div class="state-actions">
+        <div class="mt-1.5 flex flex-wrap justify-center gap-2.5">
           <button type="button" id="resume-due-btn" class="btn btn-primary"
                   v-if="showSummary && dueNowCount > 0" @click="startSession('due')">
             <svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg>
@@ -526,9 +526,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .practice-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
   padding: 10px 14px;
   background: var(--orange-dim);
   border: 1px solid rgba(255, 133, 51, 0.25);
@@ -536,16 +533,9 @@ onBeforeUnmount(() => {
   animation: rise 0.25s ease;
 }
 .practice-bar-icon { color: var(--orange); }
-.practice-bar-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
 .practice-bar-title { font-size: 0.85rem; font-weight: 700; color: var(--orange-soft); }
 .practice-bar-note { font-size: 0.74rem; color: var(--muted); line-height: 1.4; }
-.practice-stop { flex: none; padding: 7px 12px; font-size: 0.82rem; }
+.practice-stop { padding: 7px 12px; font-size: 0.82rem; }
 .practice-stop kbd { background: #0001; border-color: #0002; color: inherit; }
 
 @media (max-width: 640px) {

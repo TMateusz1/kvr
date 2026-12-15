@@ -52,7 +52,7 @@ mise run smoke
 mise run run
 ```
 
-Use `mise run dev` for isolated data under `.dev/`. The smoke test uses Bash, curl and jq. With Playwright and its Chromium installed, run `KVR_BROWSER=1 mise run smoke` to test both directions and modes in an isolated browser. Run `hk run pre-commit` to check staged changes. Rebuild after changing web assets. The build uses Node to compile the Vue 3 client and Go to embed it. Only the resulting `kvr` executable is needed at runtime. To build without mise, run the following from the repository root.
+Use `mise run dev` for isolated data under `.dev/`. The smoke test uses Bash, curl and jq. With Playwright and its Chromium installed, run `KVR_BROWSER=1 mise run smoke` to test both directions and modes in an isolated browser. Run `hk run pre-commit` to check staged changes. Rebuild after changing web assets. The build uses Node to compile the Vue 3 client with Vite, Tailwind CSS and VueUse, and Go to embed it. Only the resulting `kvr` executable is needed at runtime. Run `mise run sqlc` after editing the SQL in `internal/store/sqlc`, because that step rewrites the committed Go in `internal/store/db`. Ordinary builds need no code generation. To build without mise, run the following from the repository root.
 
 ```sh
 npm --prefix web ci
@@ -96,7 +96,7 @@ Compose creates a separate named volume at `/state`. The default database is `/s
 
 ### Back up and upgrade
 
-Stop KVR before copying the volume contents. Back up before upgrading. The database migrates to schema version 3 on first start and older releases cannot read it. Run these commands from the same Compose project directory.
+Stop KVR before copying the volume contents. Back up before upgrading. Every start applies pending migrations with Goose before the service answers its first request, and older releases cannot read a newer schema. Keep one replica against a database so those migrations never meet a second writer. Run these commands from the same Compose project directory.
 
 ```sh
 docker compose stop kvr
@@ -120,7 +120,7 @@ db_path = "/Users/me/Google Drive/KVR/flashcards.db"
 
 For temporary selection use `./kvr -db "/absolute/path/cards.db"` or KVR_DB. To change port use `./kvr -addr 127.0.0.1:9090`.
 
-The first start of this release migrates the database to schema version 3 in one atomic transaction. Version 1 and version 2 databases both upgrade in place and keep every card, review event and count. Version 3 marks which events came from bonus practice. Older releases cannot read version 3 databases. Back up before upgrading. Stop KVR and copy the closed database file to a safe place.
+KVR tracks its schema in SQLite user_version and version 3 is current. Every start applies pending migrations with Goose, each one transactional, before the server answers a request. Legacy version 1 and version 2 databases upgrade in place and keep every card, review event and count. Version 3 marks which events came from bonus practice. The eight sample cards are written only into a brand-new database, so an upgraded collection never gains them. Older releases cannot read a newer schema. Back up before upgrading. Stop KVR and copy the closed database file to a safe place.
 
 Prefer a local disk. For a synced folder, mark the file available offline and pause sync during use. Run one instance on one machine at a time. Close it and finish syncing before opening elsewhere. Keep separate backups. SQLite locking cannot coordinate independent cloud copies. Avoid streaming and network filesystems. Anyone with local access to the port can read and modify cards and select database paths.
 

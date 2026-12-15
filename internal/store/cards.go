@@ -1,8 +1,10 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 
+	"kvr/internal/store/db"
 	"kvr/internal/study"
 )
 
@@ -13,37 +15,49 @@ const cardColumns = `id, term, translation, notes, due, interval, ease, reviews`
 
 // List returns all cards ordered by due, then id.
 func (s *Store) List() ([]study.Card, error) {
-	rows, err := s.db.Query(`SELECT ` + cardColumns + ` FROM cards ORDER BY due, id`)
+	rows, err := db.New(s.db).ListCards(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	cards := []study.Card{}
-	for rows.Next() {
-		c, err := scanCard(rows)
-		if err != nil {
-			return nil, err
-		}
-		cards = append(cards, c)
+	cards := make([]study.Card, 0, len(rows))
+	for _, r := range rows {
+		cards = append(cards, cardFromDB(r))
 	}
-	return cards, rows.Err()
+	return cards, nil
 }
 
 // Create inserts a card with fresh scheduling state, ignoring any scheduling
 // fields set on c.
 func (s *Store) Create(c study.Card) (study.Card, error) {
-	const query = `INSERT INTO cards (term, translation, notes, due, interval, ease, reviews)
- VALUES (?, ?, ?, ?, 0, ?, 0) RETURNING ` + cardColumns
-	return scanCard(s.db.QueryRow(query, c.Term, c.Translation, c.Notes, s.now(), study.DefaultEase))
+	r, err := db.New(s.db).CreateCard(context.Background(), db.CreateCardParams{
+		Term:        c.Term,
+		Translation: c.Translation,
+		Notes:       c.Notes,
+		Due:         s.now(),
+		Ease:        study.DefaultEase,
+	})
+	if err != nil {
+		return study.Card{}, err
+	}
+	return cardFromDB(r), nil
 }
 
 func (s *Store) Update(id int64, c study.Card) (study.Card, error) {
-	const query = `UPDATE cards SET term=?, translation=?, notes=? WHERE id=? RETURNING ` + cardColumns
-	return scanCard(s.db.QueryRow(query, c.Term, c.Translation, c.Notes, id))
+	r, err := db.New(s.db).UpdateCard(context.Background(), db.UpdateCardParams{
+		Term:        c.Term,
+		Translation: c.Translation,
+		Notes:       c.Notes,
+		ID:          id,
+	})
+	if err != nil {
+		return study.Card{}, err
+	}
+	return cardFromDB(r), nil
 }
 
 func (s *Store) Delete(id int64) error {
-	return s.db.QueryRow("DELETE FROM cards WHERE id=? RETURNING id", id).Scan(&id)
+	_, err := db.New(s.db).DeleteCard(context.Background(), id)
+	return err
 }
 
 // Review reschedules a card and records a review event in one transaction
@@ -54,20 +68,31 @@ func (s *Store) Review(id int64, rating int) (study.Card, error) {
 		return study.Card{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	c, err := scanCard(tx.QueryRow(`SELECT `+cardColumns+` FROM cards WHERE id = ?`, id))
+	q := db.New(tx)
+	ctx := context.Background()
+	r, err := q.GetCard(ctx, id)
 	if err != nil {
 		return study.Card{}, err
 	}
 	now := s.now()
-	next, err := study.Schedule(c, rating, now)
+	next, err := study.Schedule(cardFromDB(r), rating, now)
 	if err != nil {
 		return study.Card{}, err
 	}
-	if _, err := tx.Exec(`UPDATE cards SET due = ?, interval = ?, ease = ?, reviews = ? WHERE id = ?`,
-		next.Due, next.Interval, next.Ease, next.Reviews, id); err != nil {
+	if err := q.UpdateCardSchedule(ctx, db.UpdateCardScheduleParams{
+		Due:      next.Due,
+		Interval: int64(next.Interval),
+		Ease:     next.Ease,
+		Reviews:  int64(next.Reviews),
+		ID:       id,
+	}); err != nil {
 		return study.Card{}, err
 	}
-	if _, err := tx.Exec(`INSERT INTO review_events (card_id, at, rating) VALUES (?, ?, ?)`, id, now, rating); err != nil {
+	if err := q.InsertReviewEvent(ctx, db.InsertReviewEventParams{
+		CardID: id,
+		At:     now,
+		Rating: int64(rating),
+	}); err != nil {
 		return study.Card{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -76,8 +101,15 @@ func (s *Store) Review(id int64, rating int) (study.Card, error) {
 	return next, nil
 }
 
-func scanCard(sc interface{ Scan(...any) error }) (study.Card, error) {
-	var c study.Card
-	err := sc.Scan(&c.ID, &c.Term, &c.Translation, &c.Notes, &c.Due, &c.Interval, &c.Ease, &c.Reviews)
-	return c, err
+func cardFromDB(r db.Card) study.Card {
+	return study.Card{
+		ID:          r.ID,
+		Term:        r.Term,
+		Translation: r.Translation,
+		Notes:       r.Notes,
+		Due:         r.Due,
+		Interval:    int(r.Interval),
+		Ease:        r.Ease,
+		Reviews:     int(r.Reviews),
+	}
 }

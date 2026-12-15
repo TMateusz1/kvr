@@ -228,10 +228,10 @@ onBeforeUnmount(stopClock);
 </script>
 
 <template>
-  <section id="view-stats" class="view" aria-label="Stats" :hidden="!active">
-    <div class="page-column">
-      <div class="stats-toolbar">
-        <div id="stats-period" class="period-picker" role="group" aria-label="Stats period">
+  <section id="view-stats" class="min-h-[calc(100vh_-_56px)]" aria-label="Stats" :hidden="!active">
+    <div class="mx-auto max-w-[860px] px-5 pb-20 pt-8">
+      <div class="stats-toolbar mb-3 flex items-center justify-between gap-3">
+        <div id="stats-period" class="period-picker inline-flex min-w-0 gap-0.5" role="group" aria-label="Stats period">
           <button v-for="p in PERIODS" :key="p.value" type="button" class="period-btn"
                   :data-period="p.value" :aria-pressed="String(period === p.value)"
                   @click="setPeriod(p.value)">{{ p.label }}</button>
@@ -241,8 +241,8 @@ onBeforeUnmount(stopClock);
           <svg class="icon" :class="{ spinning: loading }" aria-hidden="true"><use href="#i-sync"/></svg>
         </button>
       </div>
-      <div class="stats-source-row">
-        <div id="stats-source" class="period-picker" role="group" aria-label="Stats source">
+      <div class="mb-5 flex flex-wrap items-center gap-3">
+        <div id="stats-source" class="period-picker inline-flex min-w-0 gap-0.5" role="group" aria-label="Stats source">
           <button v-for="s in SOURCES" :key="s.value" type="button" class="period-btn"
                   :data-source="s.value" :aria-pressed="String(source === s.value)"
                   @click="setSource(s.value)">{{ s.label }}</button>
@@ -254,96 +254,96 @@ onBeforeUnmount(stopClock);
         </p>
       </div>
 
-      <div v-if="loadError" class="state-panel">
+      <div v-if="loadError" class="state-panel flex flex-col items-center gap-3.5 text-center">
         <svg class="state-icon" aria-hidden="true"><use href="#i-alert"/></svg>
         <h2>Stats unavailable</h2>
         <p>{{ loadError }}</p>
-        <div class="state-actions">
+        <div class="mt-1.5 flex flex-wrap justify-center gap-2.5">
           <button type="button" id="stats-retry-btn" class="btn btn-primary" @click="refresh">
             <svg class="icon" aria-hidden="true"><use href="#i-sync"/></svg><span>Retry</span>
           </button>
         </div>
       </div>
-      <div v-else-if="!fetched" class="state-panel" role="status">
+      <div v-else-if="!fetched" class="state-panel flex flex-col items-center gap-3.5 text-center" role="status">
         <p>Loading stats…</p>
       </div>
-      <div v-else-if="!allEvents.length && cards.length === 0" class="state-panel">
+      <div v-else-if="!allEvents.length && cards.length === 0" class="state-panel flex flex-col items-center gap-3.5 text-center">
         <svg class="state-icon" aria-hidden="true"><use href="#i-stats"/></svg>
         <h2>Nothing to chart yet</h2>
         <p>Add cards and review them — your activity will appear here.</p>
       </div>
 
-      <div v-else class="stats-grid">
-        <div v-if="!hasSourceEvents" class="state-panel panel-wide">
+      <div v-else class="stats-grid grid grid-cols-[repeat(2,minmax(0,1fr))] items-start gap-4">
+        <div v-if="!hasSourceEvents" class="state-panel col-span-full flex flex-col items-center gap-3.5 text-center">
           <svg class="state-icon" aria-hidden="true"><use href="#i-stats"/></svg>
           <h2>{{ emptyTitle }}</h2>
           <p>{{ emptyText }}</p>
         </div>
 
-        <div v-if="hasSourceEvents" class="panel panel-wide">
-          <h2 class="panel-title">
+        <div v-if="hasSourceEvents" class="panel col-span-full">
+          <h2 class="panel-title flex items-center gap-2.5">
             <svg class="icon" aria-hidden="true"><use href="#i-stats"/></svg>Overview
             <span class="title-tag">{{ sourceLabel }}</span>
           </h2>
-          <div class="stat-grid kpi-grid">
-            <div class="stat-cell">
+          <div class="stat-grid kpi-grid grid grid-cols-4 gap-2.5">
+            <div class="stat-cell flex flex-col gap-0.5">
               <span id="stat-reviews" class="stat-value">{{ summary.total }}</span>
               <span class="stat-name">Reviews</span>
               <span class="stat-hint">{{ periodLabel }}</span>
             </div>
-            <div class="stat-cell">
+            <div class="stat-cell flex flex-col gap-0.5">
               <span id="stat-recall" class="stat-value">{{ summary.total ? summary.recall + '%' : '—' }}</span>
               <span class="stat-name">Recall</span>
               <span class="stat-hint">not Again</span>
             </div>
-            <div class="stat-cell">
+            <div class="stat-cell flex flex-col gap-0.5">
               <span id="stat-today" class="stat-value">{{ todayCount }}</span>
               <span class="stat-name">Today</span>
               <span class="stat-hint">reviews so far</span>
             </div>
-            <div class="stat-cell">
+            <div class="stat-cell flex flex-col gap-0.5">
               <span id="stat-streak" class="stat-value">{{ streak }}</span>
               <span class="stat-name">Current streak</span>
               <span class="stat-hint">days in a row</span>
             </div>
           </div>
-          <div class="sub-grid">
-            <div class="sub-cell" title="Longest run of active days in this period">
+          <div class="sub-grid mt-2.5 grid grid-cols-4 gap-2.5">
+            <div class="sub-cell flex flex-col gap-0.5" title="Longest run of active days in this period">
               <span id="stat-best" class="sub-value">{{ summary.best }}</span>
               <span class="sub-name">Best streak</span>
             </div>
-            <div class="sub-cell" title="Days with at least one review in this period">
+            <div class="sub-cell flex flex-col gap-0.5" title="Days with at least one review in this period">
               <span id="stat-active-days" class="sub-value">{{ summary.activeDays }}</span>
               <span class="sub-name">Active days</span>
             </div>
-            <div class="sub-cell" title="Unique cards reviewed in this period">
+            <div class="sub-cell flex flex-col gap-0.5" title="Unique cards reviewed in this period">
               <span id="stat-unique" class="sub-value">{{ summary.uniqueCards }}</span>
               <span class="sub-name">Cards reviewed</span>
             </div>
-            <div class="sub-cell" title="Reviews per active day in this period">
+            <div class="sub-cell flex flex-col gap-0.5" title="Reviews per active day in this period">
               <span id="stat-avg" class="sub-value">{{ avgPerActive }}</span>
               <span class="sub-name">Daily average</span>
             </div>
           </div>
         </div>
 
-        <div v-if="hasSourceEvents && !hasPeriodEvents" class="panel panel-wide">
+        <div v-if="hasSourceEvents && !hasPeriodEvents" class="panel col-span-full">
           <p class="chart-empty">No {{ sourceLabel }} reviews in the {{ periodLabel }}.</p>
         </div>
 
-        <div v-if="hasPeriodEvents" class="panel panel-wide">
-          <h2 class="panel-title">
+        <div v-if="hasPeriodEvents" class="panel col-span-full">
+          <h2 class="panel-title flex items-center gap-2.5">
             <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>Daily activity
             <span class="title-tag">{{ sourceLabel }}</span>
           </h2>
           <p class="sr-only">{{ heatSummary }}</p>
-          <div v-if="showTrend" class="bar-chart trend-chart" :class="{ 'trend-short': period === '7' }"
+          <div v-if="showTrend" class="trend-chart flex items-stretch gap-[3px]" :class="{ 'trend-short': period === '7' }"
                role="group" aria-label="Reviews per day">
-            <div v-for="(d, i) in trend" :key="d.key" class="bar-col" :class="{ 'bar-today': d.today }"
+            <div v-for="(d, i) in trend" :key="d.key" class="flex min-w-0 flex-1 flex-col items-center gap-1" :class="{ 'bar-today': d.today }"
                  role="img" :aria-label="`${formatDay(d.date)}: ${d.count} reviews`"
                  :title="`${formatDay(d.date)}: ${d.count} reviews`">
               <span class="bar-value">{{ d.count || '' }}</span>
-              <span class="bar-track-v"><span class="bar-fill-v" :style="{ height: barHeight(d.count, maxTrend) }"></span></span>
+              <span class="bar-track-v flex h-[84px] w-full max-w-[26px] items-end"><span class="bar-fill-v w-full" :style="{ height: barHeight(d.count, maxTrend) }"></span></span>
               <span class="bar-label">{{ trendLabel(d, i) }}</span>
             </div>
           </div>
@@ -365,12 +365,12 @@ onBeforeUnmount(stopClock);
               </div>
             </div>
           </div>
-          <div class="heat-footer">
-            <p class="panel-note">
+          <div class="heat-footer mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p class="panel-note flex items-start gap-2">
               <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
               Activity is tracked from this KVR version onward. Earlier reviews are not included.
             </p>
-            <div v-if="!showTrend" class="heat-legend" aria-hidden="true">
+            <div v-if="!showTrend" class="heat-legend flex items-center gap-1" aria-hidden="true">
               Less
               <span class="heat-cell heat-0"></span><span class="heat-cell heat-1"></span>
               <span class="heat-cell heat-2"></span><span class="heat-cell heat-3"></span>
@@ -381,27 +381,27 @@ onBeforeUnmount(stopClock);
         </div>
 
         <div v-if="hasPeriodEvents" class="panel">
-          <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-check-circle"/></svg>Ratings</h2>
-          <ul class="bar-rows">
-            <li v-for="r in ratingRows" :key="r.value" class="bar-row">
-              <span class="bar-name" :class="'tone-' + r.tone">{{ r.name }}</span>
-              <span class="bar-track" aria-hidden="true">
-                <span class="bar-fill" :class="'fill-' + r.tone" :style="{ width: r.pct + '%' }"></span>
+          <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-check-circle"/></svg>Ratings</h2>
+          <ul class="flex list-none flex-col gap-2.5 p-0 m-0">
+            <li v-for="r in ratingRows" :key="r.value" class="bar-row flex items-center gap-2.5">
+              <span class="bar-name w-16 flex-none" :class="'tone-' + r.tone">{{ r.name }}</span>
+              <span class="bar-track flex-1" aria-hidden="true">
+                <span class="bar-fill block h-full" :class="'fill-' + r.tone" :style="{ width: r.pct + '%' }"></span>
               </span>
               <span class="bar-num">{{ r.count }}</span>
               <span class="bar-pct">{{ r.pct }}%</span>
             </li>
           </ul>
-          <p class="panel-note">
+          <p class="panel-note flex items-start gap-2">
             <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
             Recall counts Hard, Good and Easy as remembered.
           </p>
         </div>
 
         <div v-if="hasPeriodEvents" class="panel">
-          <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>Difficult cards</h2>
+          <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>Difficult cards</h2>
           <p class="panel-text">Highest Again share in this period, at least two tracked reviews.</p>
-          <ul v-if="difficult.length" class="stat-list">
+          <ul v-if="difficult.length" class="stat-list flex list-none flex-col gap-2 p-0 m-0">
             <li v-for="d in difficult" :key="d.id">
               <span class="stat-list-term" :class="{ 'is-deleted': d.deleted }"><WordStats :card-id="d.id">{{ d.term }}</WordStats></span>
               <span class="badge badge-again">{{ d.again }}/{{ d.total }} Again · {{ d.pct }}%</span>
@@ -410,48 +410,48 @@ onBeforeUnmount(stopClock);
           <p v-else class="chart-empty">Nothing stands out in this period.</p>
         </div>
 
-        <div v-if="hasPeriodEvents && source === 'practice'" class="panel panel-wide">
-          <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-study"/></svg>Practice modes</h2>
-          <div class="mode-grid">
-            <div v-for="m in modeRows" :key="m.value" class="mode-cell">
+        <div v-if="hasPeriodEvents && source === 'practice'" class="panel col-span-full">
+          <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-study"/></svg>Practice modes</h2>
+          <div class="grid grid-cols-[repeat(auto-fit,minmax(128px,1fr))] gap-2.5">
+            <div v-for="m in modeRows" :key="m.value" class="mode-cell flex flex-col gap-0.5">
               <span class="mode-value">{{ m.count }}</span>
               <span class="mode-name">{{ m.label }}</span>
               <span class="mode-pct">{{ m.pct }}%</span>
             </div>
           </div>
-          <p class="panel-note">
+          <p class="panel-note flex items-start gap-2">
             <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
             Practice reviews are recorded separately and never change the deck schedule.
           </p>
         </div>
 
-        <div v-if="hasPeriodEvents" class="panel panel-wide">
-          <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-sync"/></svg>Study habits</h2>
-          <div class="habits-grid">
-            <figure class="mini-chart">
+        <div v-if="hasPeriodEvents" class="panel col-span-full">
+          <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-sync"/></svg>Study habits</h2>
+          <div class="habits-grid grid grid-cols-[repeat(2,minmax(0,1fr))] gap-5">
+            <figure class="mini-chart m-0 flex min-w-0 flex-col gap-2.5">
               <figcaption>
                 By weekday
                 <span v-if="weekdayPeak >= 0" class="chart-peak">· most on {{ WEEKDAYS[weekdayPeak] }}</span>
               </figcaption>
-              <div class="bar-chart" role="group" aria-label="Reviews by weekday">
-                <div v-for="(n, i) in summary.weekdays" :key="i" class="bar-col" role="img"
+              <div class="flex items-stretch gap-[3px]" role="group" aria-label="Reviews by weekday">
+                <div v-for="(n, i) in summary.weekdays" :key="i" class="flex min-w-0 flex-1 flex-col items-center gap-1" role="img"
                      :aria-label="`${WEEKDAYS[i]}: ${n} reviews`" :title="`${WEEKDAYS[i]}: ${n} reviews`">
                   <span class="bar-value">{{ n || '' }}</span>
-                  <span class="bar-track-v"><span class="bar-fill-v" :style="{ height: barHeight(n, maxWeekday) }"></span></span>
+                  <span class="bar-track-v flex h-[84px] w-full max-w-[26px] items-end"><span class="bar-fill-v w-full" :style="{ height: barHeight(n, maxWeekday) }"></span></span>
                   <span class="bar-label">{{ WEEKDAYS[i] }}</span>
                 </div>
               </div>
             </figure>
-            <figure class="mini-chart">
+            <figure class="mini-chart m-0 flex min-w-0 flex-col gap-2.5">
               <figcaption>
                 By hour
                 <span v-if="hourPeak >= 0" class="chart-peak">· peak around {{ hourLabel(hourPeak) }}</span>
               </figcaption>
-              <div class="bar-chart" role="group" aria-label="Reviews by hour of day">
-                <div v-for="(n, i) in summary.hours" :key="i" class="bar-col" role="img"
+              <div class="flex items-stretch gap-[3px]" role="group" aria-label="Reviews by hour of day">
+                <div v-for="(n, i) in summary.hours" :key="i" class="flex min-w-0 flex-1 flex-col items-center gap-1" role="img"
                      :aria-label="`${hourLabel(i)}: ${n} reviews`" :title="`${hourLabel(i)}: ${n} reviews`">
                   <span class="bar-value">{{ n || '' }}</span>
-                  <span class="bar-track-v"><span class="bar-fill-v" :style="{ height: barHeight(n, maxHour) }"></span></span>
+                  <span class="bar-track-v flex h-[84px] w-full max-w-[26px] items-end"><span class="bar-fill-v w-full" :style="{ height: barHeight(n, maxHour) }"></span></span>
                   <span class="bar-label">{{ i % 6 === 0 ? hourLabel(i).slice(0, 2) : '' }}</span>
                 </div>
               </div>
@@ -459,16 +459,16 @@ onBeforeUnmount(stopClock);
           </div>
         </div>
 
-        <div v-if="hasPeriodEvents" class="panel panel-wide">
-          <h2 class="panel-title">
+        <div v-if="hasPeriodEvents" class="panel col-span-full">
+          <h2 class="panel-title flex items-center gap-2.5">
             <svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Word breakdown
             <span class="title-tag">{{ periodLabel }}</span>
           </h2>
           <p class="panel-text">Rating counts and shares for {{ sourceLabel }} reviews, {{ periodLabel }}.</p>
-          <div class="words-toolbar">
-            <div class="search-box words-search">
+          <div class="mb-3 flex items-center gap-3">
+            <div class="search-box flex h-[38px] min-w-0 flex-1 items-center gap-2.5">
               <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-              <input id="stats-word-search" v-model="wordQuery" type="search"
+              <input id="stats-word-search" v-model="wordQuery" type="search" class="h-full min-w-0 flex-1"
                      placeholder="Search words…" aria-label="Search words">
             </div>
             <span class="words-count">{{ wordRange }}</span>
@@ -500,7 +500,7 @@ onBeforeUnmount(stopClock);
             </table>
           </div>
           <p v-else class="chart-empty">No words match “{{ wordQuery }}”.</p>
-          <div v-if="filteredWords.length > WORDS_PAGE_SIZE" class="words-pager">
+          <div v-if="filteredWords.length > WORDS_PAGE_SIZE" class="mt-3 flex items-center justify-center gap-3.5">
             <button type="button" id="stats-words-prev" class="icon-btn" aria-label="Previous page"
                     :disabled="safeWordPage === 0" @click="wordPage = safeWordPage - 1">
               <svg class="icon icon-flip" aria-hidden="true"><use href="#i-chevron"/></svg>
@@ -513,48 +513,48 @@ onBeforeUnmount(stopClock);
           </div>
         </div>
 
-        <div v-if="cards.length" class="stats-section panel-wide">
-          <h2><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Deck &amp; schedule</h2>
+        <div v-if="cards.length" class="stats-section col-span-full mt-2 flex flex-col gap-1">
+          <h2 class="m-0 flex items-center gap-2"><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Deck &amp; schedule</h2>
           <p>Driven by scheduled reviews only. Practice never changes due dates or intervals.</p>
         </div>
 
         <div v-if="cards.length" class="panel">
-          <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>Forecast</h2>
+          <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>Forecast</h2>
           <p class="panel-text"><strong>{{ dueNow }}</strong> due now · next 14 days, overdue counted today.</p>
-          <div class="bar-chart" role="group" aria-label="Cards due per day over the next 14 days">
-            <div v-for="b in due" :key="b.key" class="bar-col" :class="{ 'bar-today': b.today }" role="img"
+          <div class="flex items-stretch gap-[3px]" role="group" aria-label="Cards due per day over the next 14 days">
+            <div v-for="b in due" :key="b.key" class="flex min-w-0 flex-1 flex-col items-center gap-1" :class="{ 'bar-today': b.today }" role="img"
                  :aria-label="`${formatDay(b.date)}: ${b.count} cards due`" :title="`${formatDay(b.date)}: ${b.count} cards due`">
               <span class="bar-value">{{ b.count || '' }}</span>
-              <span class="bar-track-v"><span class="bar-fill-v" :style="{ height: barHeight(b.count, maxDue) }"></span></span>
+              <span class="bar-track-v flex h-[84px] w-full max-w-[26px] items-end"><span class="bar-fill-v w-full" :style="{ height: barHeight(b.count, maxDue) }"></span></span>
               <span class="bar-label">{{ b.date.getDate() }}</span>
             </div>
           </div>
         </div>
 
         <div v-if="cards.length" class="panel">
-          <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Deck maturity</h2>
-          <ul class="bar-rows">
-            <li v-for="m in maturityRows" :key="m.key" class="bar-row">
-              <span class="bar-name" :title="m.hint">{{ m.label }}</span>
-              <span class="bar-track" aria-hidden="true">
-                <span class="bar-fill fill-maturity" :style="{ width: m.pct + '%' }"></span>
+          <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Deck maturity</h2>
+          <ul class="flex list-none flex-col gap-2.5 p-0 m-0">
+            <li v-for="m in maturityRows" :key="m.key" class="bar-row flex items-center gap-2.5">
+              <span class="bar-name w-16 flex-none" :title="m.hint">{{ m.label }}</span>
+              <span class="bar-track flex-1" aria-hidden="true">
+                <span class="bar-fill fill-maturity block h-full" :style="{ width: m.pct + '%' }"></span>
               </span>
               <span class="bar-num">{{ m.count }}</span>
               <span class="bar-pct">{{ m.pct }}%</span>
             </li>
           </ul>
-          <dl class="deck-facts">
-            <div><dt>Avg interval</dt><dd id="deck-interval">{{ deck.avgInterval }}</dd></div>
-            <div><dt>Avg ease</dt><dd id="deck-ease">{{ deck.avgEase }}</dd></div>
-            <div><dt>Lifetime reviews</dt><dd id="deck-lifetime">{{ deck.lifetime }}</dd></div>
+          <dl class="deck-facts mt-4 flex flex-wrap gap-x-[22px] gap-y-2.5">
+            <div class="flex flex-col gap-0.5"><dt>Avg interval</dt><dd id="deck-interval">{{ deck.avgInterval }}</dd></div>
+            <div class="flex flex-col gap-0.5"><dt>Avg ease</dt><dd id="deck-ease">{{ deck.avgEase }}</dd></div>
+            <div class="flex flex-col gap-0.5"><dt>Lifetime reviews</dt><dd id="deck-lifetime">{{ deck.lifetime }}</dd></div>
           </dl>
         </div>
 
-        <div v-if="top.length" class="panel panel-wide">
-          <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-study"/></svg>Most reviewed</h2>
+        <div v-if="top.length" class="panel col-span-full">
+          <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-study"/></svg>Most reviewed</h2>
           <p class="panel-text">Lifetime scheduled reviews stored on each card.</p>
-          <ul class="top-pills">
-            <li v-for="c in top" :key="c.id">
+          <ul class="top-pills m-0 flex list-none flex-wrap gap-2 p-0">
+            <li v-for="c in top" :key="c.id" class="inline-flex max-w-full items-center gap-2">
               <span class="stat-list-term"><WordStats :card-id="c.id">{{ c.term }}</WordStats></span>
               <span class="badge">{{ c.reviews }}×</span>
             </li>

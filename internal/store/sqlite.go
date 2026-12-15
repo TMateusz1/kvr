@@ -74,16 +74,28 @@ func openDB(path string) (*sql.DB, error) {
 
 // Check compatibility before changing a file's journal or schema.
 func prepare(db *sql.DB) error {
-	var version, objects int
+	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema").Scan(&objects); err != nil {
+	if err := checkGoose(db, version); err != nil {
 		return err
 	}
 	switch version {
 	case 0:
-		if objects != 0 {
+		// Goose bookkeeping may already be there from an initialization that was
+		// interrupted before its baseline committed, so a retry stays possible.
+		var objects int
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE lower(name) NOT IN ('goose_db_version', 'sqlite_sequence')`).Scan(&objects); err != nil {
+			return err
+		}
+		// Goose creates its table and sqlite_sequence together, so a sequence
+		// without the table is another tool's leftover, not an interrupted retry.
+		var orphan int
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE lower(name) = 'sqlite_sequence' AND NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE lower(name) = 'goose_db_version')`).Scan(&orphan); err != nil {
+			return err
+		}
+		if objects != 0 || orphan != 0 {
 			return fmt.Errorf("select an empty file or a KVR database")
 		}
 	case 1:
@@ -119,6 +131,49 @@ func prepare(db *sql.DB) error {
 	}
 	if mode != "delete" {
 		return fmt.Errorf("could not enable DELETE journaling")
+	}
+	return nil
+}
+
+const gooseColumns = `id, version_id, is_applied, tstamp`
+
+// Goose must own its bookkeeping table. Reject a foreign shape, a history with no
+// initial row, and any version that disagrees with user_version or came from a newer release.
+func checkGoose(db *sql.DB, version int) error {
+	var tracked int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE lower(name) = 'goose_db_version'").Scan(&tracked); err != nil {
+		return err
+	}
+	if tracked == 0 {
+		return nil
+	}
+	// An index may reuse a table name, so every object with it has to be a table.
+	var tables int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE lower(name) = 'goose_db_version' AND type = 'table'").Scan(&tables); err != nil {
+		return err
+	}
+	if tables != tracked {
+		return fmt.Errorf("goose_db_version is not a table")
+	}
+	if err := checkColumns(db, gooseColumns, "goose_db_version"); err != nil {
+		return err
+	}
+	var initial int
+	if err := db.QueryRow("SELECT count(*) FROM goose_db_version WHERE version_id = 0 AND is_applied = 1").Scan(&initial); err != nil {
+		return err
+	}
+	if initial == 0 {
+		return fmt.Errorf("goose_db_version has no applied version 0 row")
+	}
+	var recorded int
+	if err := db.QueryRow("SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version").Scan(&recorded); err != nil {
+		return err
+	}
+	if recorded > 1 {
+		return fmt.Errorf("database was migrated by a newer KVR release")
+	}
+	if recorded == 1 && version < 3 {
+		return fmt.Errorf("database migration history does not match its schema")
 	}
 	return nil
 }

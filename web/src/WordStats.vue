@@ -113,12 +113,12 @@ onBeforeUnmount(removeListeners);
       <p class="ws-title">Lifetime reviews</p>
       <template v-if="hasAny">
         <section class="ws-section">
-          <h3 class="ws-head">Scheduled <span class="ws-total">{{ totalLabel(entry.scheduled.total) }}</span></h3>
-          <ul v-if="entry.scheduled.total" class="ws-rows">
-            <li v-for="r in scheduledRows" :key="r.value" class="ws-row">
+          <h3 class="ws-head m-0 mb-1.5 flex justify-between gap-3">Scheduled <span class="ws-total">{{ totalLabel(entry.scheduled.total) }}</span></h3>
+          <ul v-if="entry.scheduled.total" class="m-0 grid list-none gap-1 p-0">
+            <li v-for="r in scheduledRows" :key="r.value" class="grid grid-cols-[3.4em_1fr_2.4em_4.8em] items-center gap-2">
               <span class="ws-name" :class="'tone-' + r.tone">{{ r.name }}</span>
               <span class="ws-bar" aria-hidden="true">
-                <span class="ws-fill" :class="'fill-' + r.tone" :style="{ width: r.pct + '%' }"></span>
+                <span class="ws-fill block h-full" :class="'fill-' + r.tone" :style="{ width: r.pct + '%' }"></span>
               </span>
               <span class="ws-count">{{ r.count }}</span>
               <span class="ws-pct">{{ r.pct }}%</span>
@@ -127,12 +127,12 @@ onBeforeUnmount(removeListeners);
           <p v-else class="ws-empty">No scheduled reviews yet.</p>
         </section>
         <section class="ws-section">
-          <h3 class="ws-head">Practice <span class="ws-total">{{ totalLabel(entry.practice.total) }}</span></h3>
-          <ul v-if="entry.practice.total" class="ws-rows">
-            <li v-for="r in practiceRows" :key="r.value" class="ws-row">
+          <h3 class="ws-head m-0 mb-1.5 flex justify-between gap-3">Practice <span class="ws-total">{{ totalLabel(entry.practice.total) }}</span></h3>
+          <ul v-if="entry.practice.total" class="m-0 grid list-none gap-1 p-0">
+            <li v-for="r in practiceRows" :key="r.value" class="grid grid-cols-[3.4em_1fr_2.4em_4.8em] items-center gap-2">
               <span class="ws-name" :class="'tone-' + r.tone">{{ r.name }}</span>
               <span class="ws-bar" aria-hidden="true">
-                <span class="ws-fill" :class="'fill-' + r.tone" :style="{ width: r.pct + '%' }"></span>
+                <span class="ws-fill block h-full" :class="'fill-' + r.tone" :style="{ width: r.pct + '%' }"></span>
               </span>
               <span class="ws-count">{{ r.count }}</span>
               <span class="ws-pct">{{ r.pct }}%</span>
@@ -188,10 +188,6 @@ onBeforeUnmount(removeListeners);
 }
 
 .ws-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 0 6px;
   font-size: 0.8rem;
   font-weight: 600;
 }
@@ -199,21 +195,6 @@ onBeforeUnmount(removeListeners);
 .ws-total {
   color: var(--muted);
   font-weight: 500;
-}
-
-.ws-rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.ws-row {
-  display: grid;
-  grid-template-columns: 3.4em 1fr 2.4em 4.8em;
-  align-items: center;
-  gap: 8px;
 }
 
 .ws-name { font-weight: 600; }
@@ -226,8 +207,6 @@ onBeforeUnmount(removeListeners);
 }
 
 .ws-fill {
-  display: block;
-  height: 100%;
   border-radius: 3px;
 }
 

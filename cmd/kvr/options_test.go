@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"testing"
 )
 
@@ -223,5 +224,22 @@ func TestParseOptions(t *testing.T) {
 				t.Fatalf("parseOptions(%v) = %+v, want %+v", tt.args, got, tt.want)
 			}
 		})
+	}
+}
+
+// t.Setenv alone only makes a variable empty, so unset the keys it restores to test absence.
+func TestParseOptionsMissingEnv(t *testing.T) {
+	for _, key := range []string{"KVR_ADDR", "KVR_PORT", "KVR_DB"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatalf("unset %s: %v", key, err)
+		}
+	}
+	got, err := parseOptions(nil)
+	if err != nil {
+		t.Fatalf("parseOptions(nil): %v", err)
+	}
+	if want := (options{addr: "127.0.0.1:8787"}); got != want {
+		t.Fatalf("parseOptions(nil) = %+v, want %+v", got, want)
 	}
 }

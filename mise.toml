@@ -23,6 +23,10 @@ run = "npm --prefix web run build"
 sources = ["web/package*.json", "web/src/**", "web/index.html", "web/style.css", "web/wave.svg", "web/vite.config.js"]
 outputs = ["web/dist/index.html"]
 
+[tasks.sqlc]
+description = "Generate internal/store/db from the sqlc schema and queries"
+run = "mise exec sqlc@1.31.1 -- sqlc generate"
+
 [tasks.dev]
 depends = ["web"]
 description = "Run from source with repo-local XDG state so ~/.config/kvr is never touched"
@@ -38,7 +42,7 @@ env -u KVR_DB \
 depends = ["web"]
 description = "Build the single binary ./kvr"
 run = "go build -trimpath -ldflags='-s -w' -o kvr ./cmd/kvr"
-sources = ["go.mod", "go.sum", "cmd/**/*.go", "internal/**/*.go", "web/assets.go", "web/dist/**"]
+sources = ["go.mod", "go.sum", "cmd/**/*.go", "internal/**/*.go", "internal/**/*.sql", "web/assets.go", "web/dist/**"]
 outputs = ["kvr"]
 
 [tasks.run]

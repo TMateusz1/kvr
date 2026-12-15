@@ -1,5 +1,6 @@
 <script setup>
-import { onMounted, onUnmounted, provide, ref } from 'vue'
+import { onMounted, provide, ref } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import { api } from './api'
 import Study from './Study.vue'
 import Cards from './Cards.vue'
@@ -120,15 +121,12 @@ function shortcut(event) {
     openEditor()
   }
 }
-onMounted(() => {
-  document.addEventListener('keydown', shortcut)
-  load()
-})
-onUnmounted(() => document.removeEventListener('keydown', shortcut))
+useEventListener(document, 'keydown', shortcut)
+onMounted(load)
 </script>
 
 <template>
-  <svg class="svg-defs" aria-hidden="true" focusable="false">
+  <svg class="absolute size-0 overflow-hidden" aria-hidden="true" focusable="false">
     <defs>
       <symbol id="i-study" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></symbol>
       <symbol id="i-cards" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
@@ -152,10 +150,10 @@ onUnmounted(() => document.removeEventListener('keydown', shortcut))
     </defs>
   </svg>
 
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+  <header class="topbar sticky top-0 z-20">
+    <div class="topbar-inner mx-auto flex h-14 max-w-[1060px] items-center gap-5 px-5">
+      <div class="flex items-center gap-2.5">
+        <svg class="size-7" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
           <defs>
             <linearGradient id="logo-grad" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0" stop-color="#FFA45C"/>
@@ -169,8 +167,8 @@ onUnmounted(() => document.removeEventListener('keydown', shortcut))
         </svg>
         <span class="wordmark">KVR</span>
       </div>
-      <nav class="tabs" aria-label="Primary">
-        <button v-for="(label, name) in tabs" :key="name" type="button" class="tab"
+      <nav class="tabs ml-2 flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none]" aria-label="Primary">
+        <button v-for="(label, name) in tabs" :key="name" type="button" class="tab flex items-center gap-2"
                 :data-view="name" :aria-current="view === name ? 'page' : null" @click="view = name">
           <svg class="icon" aria-hidden="true"><use :href="'#i-' + name"/></svg><span>{{ label }}</span>
         </button>
@@ -182,7 +180,7 @@ onUnmounted(() => document.removeEventListener('keydown', shortcut))
     </div>
   </header>
 
-  <main v-if="settings">
+  <main v-if="settings" class="relative">
     <Study :active="view === 'study'" :cards="cards" :review="review"
            @add="openEditor()" @browse="view = 'cards'" @error="report" />
     <Cards :active="view === 'cards'" :cards="cards" :remove="remove"
@@ -191,12 +189,14 @@ onUnmounted(() => document.removeEventListener('keydown', shortcut))
     <Settings v-if="view === 'settings'" :settings="settings" :save="savePath" @error="report" />
     <CardEditor ref="editor" :save="save" />
   </main>
-  <main v-else class="state-panel" role="status">
+  <main v-else class="state-panel relative flex flex-col items-center gap-3.5 text-center" role="status">
     <p>{{ loadError || 'Loading cards…' }}</p>
     <button v-if="loadError" class="btn btn-primary" @click="load">Retry</button>
   </main>
-  <div id="toasts" class="toasts" role="status" aria-live="polite">
-    <div v-for="message in messages" :key="message.id" class="toast" :class="'toast-' + message.kind">
+  <div id="toasts" class="fixed bottom-5 right-5 z-50 flex max-w-[min(380px,calc(100vw_-_40px))] flex-col gap-2.5"
+       role="status" aria-live="polite">
+    <div v-for="message in messages" :key="message.id" class="toast flex items-start gap-2.5"
+         :class="'toast-' + message.kind">
       <svg class="icon" aria-hidden="true"><use :href="message.kind === 'error' ? '#i-alert' : '#i-check-circle'"/></svg>
       <span class="toast-msg">{{ message.text }}</span>
       <button type="button" class="icon-btn" aria-label="Dismiss notification" @click="dismiss(message.id)">

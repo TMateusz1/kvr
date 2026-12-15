@@ -63,26 +63,26 @@ defineExpose({ open });
 <template>
   <dialog id="card-dialog" ref="cardDialog" class="dialog" aria-labelledby="card-dialog-title">
     <form id="card-form" method="dialog" novalidate @submit.prevent="saveCard">
-      <div class="dialog-head">
+      <div class="dialog-head mb-[18px] flex items-center justify-between gap-3">
         <h2 id="card-dialog-title">{{ dialogTitle }}</h2>
         <button type="button" class="icon-btn" id="card-dialog-close" aria-label="Close" @click="close">
           <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
         </button>
       </div>
-      <div class="field">
-        <label for="term-input">Term <span class="lang-tag">English</span></label>
+      <div class="field mb-3.5 flex flex-col gap-1.5">
+        <label for="term-input" class="flex items-center gap-2">Term <span class="lang-tag">English</span></label>
         <input type="text" id="term-input" ref="termInput" v-model="term" required autocomplete="off" placeholder="e.g. Serendipity">
       </div>
-      <div class="field">
-        <label for="translation-input">Translation <span class="lang-tag">Polish</span></label>
+      <div class="field mb-3.5 flex flex-col gap-1.5">
+        <label for="translation-input" class="flex items-center gap-2">Translation <span class="lang-tag">Polish</span></label>
         <input type="text" id="translation-input" ref="translationInput" v-model="translation" required autocomplete="off" placeholder="e.g. Szczęśliwy traf">
       </div>
-      <div class="field">
-        <label for="notes-input">Notes <span class="optional-tag">optional</span></label>
+      <div class="field mb-3.5 flex flex-col gap-1.5">
+        <label for="notes-input" class="flex items-center gap-2">Notes <span class="optional-tag">optional</span></label>
         <textarea id="notes-input" v-model="notes" rows="3" placeholder="Context, example sentence, mnemonic…"></textarea>
       </div>
       <p id="card-form-error" class="form-error" role="alert" :hidden="!formError">{{ formError }}</p>
-      <div class="dialog-actions">
+      <div class="mt-[18px] flex justify-end gap-2.5">
         <button type="button" class="btn btn-ghost" id="card-cancel-btn" @click="close">Cancel</button>
         <button type="submit" class="btn btn-primary" id="card-save-btn" :disabled="saving">
           <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span id="card-save-label">{{ saveLabel }}</span>

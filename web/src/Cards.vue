@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
+import { useEventListener } from '@vueuse/core';
 import { fmtDue, now } from './time.js';
 import WordStats from './WordStats.vue';
 
@@ -73,33 +74,32 @@ function onKeydown(e) {
   }
 }
 
-onMounted(() => document.addEventListener('keydown', onKeydown));
-onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
+useEventListener(document, 'keydown', onKeydown);
 </script>
 
 <template>
-  <section id="view-cards" class="view" aria-label="Cards" :hidden="!active">
-    <div class="page-column">
-      <div class="cards-toolbar">
-        <div class="search-box">
+  <section id="view-cards" class="min-h-[calc(100vh_-_56px)]" aria-label="Cards" :hidden="!active">
+    <div class="mx-auto max-w-[860px] px-5 pb-20 pt-8">
+      <div class="cards-toolbar mb-5 flex items-center gap-4">
+        <div class="search-box flex h-[42px] flex-1 items-center gap-2.5">
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-          <input type="search" id="search-input" ref="searchInput" v-model="query"
+          <input type="search" id="search-input" ref="searchInput" v-model="query" class="h-full min-w-0 flex-1"
                  placeholder="Search term, translation, notes…" aria-label="Search cards" autocomplete="off">
           <kbd>/</kbd>
         </div>
         <span id="cards-count" class="cards-count" role="status">{{ countLabel }}</span>
       </div>
-      <ul id="cards-list" class="cards-list" :hidden="shown.length === 0">
-        <li v-for="c in shown" :key="c.id" class="card-row" :data-id="c.id">
-          <div class="card-main">
-            <div class="card-terms">
+      <ul id="cards-list" class="flex list-none flex-col gap-2.5 p-0 m-0" :hidden="shown.length === 0">
+        <li v-for="c in shown" :key="c.id" class="card-row flex items-center gap-4" :data-id="c.id">
+          <div class="card-main min-w-0 flex-1">
+            <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
               <WordStats class="card-term" :card-id="c.id">{{ c.term }}</WordStats>
               <svg class="icon card-arrow" aria-hidden="true"><use href="#i-chevron"/></svg>
               <WordStats class="card-translation" :card-id="c.id">{{ c.translation }}</WordStats>
             </div>
             <p v-if="c.notes" class="card-notes">{{ c.notes }}</p>
           </div>
-          <div class="card-meta">
+          <div class="card-meta flex flex-wrap items-center justify-end gap-2">
             <span class="badge" :class="{ 'badge-due': c.due <= now() }" title="Next review">
               <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>{{ fmtDue(c.due) }}
             </span>
@@ -107,7 +107,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
               <svg class="icon" aria-hidden="true"><use href="#i-sync"/></svg>{{ c.reviews }}×
             </span>
           </div>
-          <div class="card-actions">
+          <div class="card-actions flex gap-1">
             <button type="button" class="icon-btn" data-action="edit" :aria-label="`Edit ${c.term}`"
                     @click="emit('edit', c)">
               <svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg>
@@ -119,11 +119,12 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
           </div>
         </li>
       </ul>
-      <div id="cards-empty" class="state-panel" :hidden="shown.length > 0">
+      <div id="cards-empty" class="state-panel flex flex-col items-center gap-3.5 text-center"
+           :hidden="shown.length > 0">
         <svg class="state-icon" aria-hidden="true"><use href="#i-cards"/></svg>
         <h2 id="cards-empty-title">{{ emptyTitle }}</h2>
         <p id="cards-empty-text">{{ emptyText }}</p>
-        <div class="state-actions">
+        <div class="flex flex-wrap justify-center gap-2.5 mt-1.5">
           <button type="button" id="cards-add-btn" class="btn btn-primary" :hidden="!!trimmedQuery"
                   @click="emit('add')">
             <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add card</span>
@@ -135,14 +136,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 
   <dialog id="confirm-dialog" ref="confirmDialog" class="dialog dialog-sm" aria-labelledby="confirm-title"
           @close="onConfirmClose">
-    <div class="dialog-head">
+    <div class="dialog-head mb-[18px] flex items-center justify-between gap-3">
       <h2 id="confirm-title">Delete card?</h2>
       <button type="button" class="icon-btn" id="confirm-close" aria-label="Close" @click="closeConfirm">
         <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
       </button>
     </div>
     <p class="panel-text">“<strong id="confirm-term">{{ pendingDelete ? pendingDelete.term : '' }}</strong>” will be permanently removed. This cannot be undone.</p>
-    <div class="dialog-actions">
+    <div class="mt-[18px] flex justify-end gap-2.5">
       <button type="button" class="btn btn-ghost" id="confirm-cancel-btn" @click="closeConfirm">Cancel</button>
       <button type="button" class="btn btn-danger" id="confirm-delete-btn" :disabled="deleting" @click="confirmDelete">
         <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Delete</span>

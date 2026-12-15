@@ -1,6 +1,13 @@
 package store
 
-import "kvr/internal/study"
+import (
+	"context"
+	"database/sql"
+
+	"github.com/pressly/goose/v3"
+
+	"kvr/internal/study"
+)
 
 const schema = `CREATE TABLE IF NOT EXISTS cards (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -31,23 +38,34 @@ var seeds = [][2]string{
 	{"Perseverance", "Wytrwałość"},
 }
 
+// initSchema applies the pending Goose migrations on every start. Migration 1 is
+// the v3 baseline, so it also adopts databases that only track user_version.
 func (s *Store) initSchema() error {
-	tx, err := s.db.Begin()
+	provider, err := goose.NewProvider(goose.DialectSQLite3, s.db, nil,
+		goose.WithDisableGlobalRegistry(true),
+		goose.WithGoMigrations(goose.NewGoMigration(1, &goose.GoFunc{RunTx: s.baseline}, nil)),
+	)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
+	_, err = provider.Up(context.Background())
+	return err
+}
+
+// baseline builds a fresh v3 collection or upgrades a legacy one. Goose owns the
+// surrounding transaction.
+func (s *Store) baseline(ctx context.Context, tx *sql.Tx) error {
 	var version int
-	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
 	if version == 0 {
-		if _, err := tx.Exec(schema); err != nil {
+		if _, err := tx.ExecContext(ctx, schema); err != nil {
 			return err
 		}
 		now := s.now()
 		for _, seed := range seeds {
-			if _, err := tx.Exec(
+			if _, err := tx.ExecContext(ctx,
 				`INSERT INTO cards (term, translation, notes, due, interval, ease, reviews) VALUES (?, ?, '', ?, 0, ?, 0)`,
 				seed[0], seed[1], now, study.DefaultEase,
 			); err != nil {
@@ -56,20 +74,20 @@ func (s *Store) initSchema() error {
 		}
 	}
 	if version < 2 {
-		if _, err := tx.Exec(reviewEventsSchema); err != nil {
+		if _, err := tx.ExecContext(ctx, reviewEventsSchema); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("PRAGMA user_version=2"); err != nil {
+		if _, err := tx.ExecContext(ctx, "PRAGMA user_version=2"); err != nil {
 			return err
 		}
 	}
 	if version < 3 {
-		if _, err := tx.Exec(`ALTER TABLE review_events ADD COLUMN practice TEXT NOT NULL DEFAULT ''`); err != nil {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE review_events ADD COLUMN practice TEXT NOT NULL DEFAULT ''`); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("PRAGMA user_version=3"); err != nil {
+		if _, err := tx.ExecContext(ctx, "PRAGMA user_version=3"); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
