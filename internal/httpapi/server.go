@@ -1,5 +1,5 @@
 // Package httpapi serves the flashcard JSON API and the static web client,
-// restricted to loopback hosts with same-origin writes.
+// restricted to local hosts with same-origin writes.
 package httpapi
 
 import (
@@ -16,11 +16,11 @@ type server struct {
 	store *store.Store
 }
 
-// New mounts the JSON API and the embedded client on a loopback-only router.
+// New mounts the JSON API and the embedded client on a host-checked router.
 func New(s *store.Store, assets fs.FS) http.Handler {
 	srv := &server{store: s}
 	r := chi.NewRouter()
-	r.Use(guardLoopback)
+	r.Use(guardLocalHost)
 
 	r.Route("/api", func(api chi.Router) {
 		api.Get("/cards", srv.listCards)

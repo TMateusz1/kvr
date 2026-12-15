@@ -21,7 +21,7 @@ Vite compiles the templates and bundles Vue locally. The npm lockfile pins the d
 
 ## Container
 
-A multi-stage Dockerfile isolates Node and Go in build stages. The scratch image runs the binary as a numeric unprivileged user. The container network listener is opt-in. Compose publishes only on host loopback and keeps settings and SQLite together on a named volume. Native execution remains loopback-only by default. Update the pinned builder versions and digests alongside mise when upgrading toolchains.
+A multi-stage Dockerfile isolates Node and Go in build stages. The scratch image runs the binary as a numeric unprivileged user. The listener resolves `-addr` before `KVR_ADDR` and `KVR_PORT`. The `-container` flag changes the default IP to 0.0.0.0. Health checks probe the configured port and translate wildcard addresses to loopback. Compose publishes only on host loopback and keeps settings and SQLite together on a named volume. Native execution remains loopback-only by default. Update the pinned builder versions and digests alongside mise when upgrading toolchains.
 
 ## Study
 
@@ -41,7 +41,7 @@ Schema version 1 uses SQLite user_version. Initialization creates the table and 
 
 ## HTTP contract
 
-The server permits loopback hosts and rejects cross-origin writes. Local clients require no credentials. Requests with bodies use JSON. Errors have an `error` string.
+The server accepts loopback hosts and the IP that received the connection. It rejects cross-origin writes. Local clients require no credentials. Requests with bodies use JSON. Errors have an `error` string.
 
 | Route | Behavior |
 | --- | --- |

@@ -40,3 +40,15 @@ func TestEmbeddedFrontend(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthAddress(t *testing.T) {
+	for listen, expected := range map[string]string{
+		"0.0.0.0:9090":   "127.0.0.1:9090",
+		"[::]:9091":      "[::1]:9091",
+		"127.0.0.2:9092": "127.0.0.2:9092",
+	} {
+		if got := healthAddress(listen); got != expected {
+			t.Errorf("%s: got %s, expected %s", listen, got, expected)
+		}
+	}
+}

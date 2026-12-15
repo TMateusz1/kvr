@@ -49,7 +49,29 @@ docker compose ps
 docker compose logs -f kvr
 ```
 
-Open http://127.0.0.1:8787. To use a different local port, set `KVR_PORT=8788` in your shell or Compose environment. The image contains the Linux KVR executable. It runs as UID and GID 10001, with a read-only root filesystem in Compose. The built-in health check polls the settings endpoint. Compose restarts the service after engine restarts unless you explicitly stop it.
+Open http://127.0.0.1:8787. Copy [`.env.example`](.env.example) to `.env` next to `compose.yaml` to configure the service. Run `docker compose up -d --build --wait` after changing values. The native binary reads exported environment variables directly. Compose handles the `.env` file.
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `KVR_ADDR` | Bind IP without a port | `127.0.0.1` locally, `0.0.0.0` inside Docker |
+| `KVR_PORT` | App port, 1 to 65535 | `8787` |
+| `KVR_DB` | Absolute SQLite filename. Locks path editing in Settings while set. | Path from config.toml |
+| `KVR_HOST_PORT` | Compose port on host loopback | Same as `KVR_PORT` |
+| `KVR_CONFIG_HOME` | Compose value for `XDG_CONFIG_HOME` | `/state/config` |
+| `KVR_DATA_HOME` | Compose value for `XDG_DATA_HOME` when generating the default database path | `/state/data` |
+
+For example, this Compose `.env` serves KVR at http://127.0.0.1:9090 and keeps its database on the persistent volume.
+
+```dotenv
+KVR_ADDR=0.0.0.0
+KVR_PORT=8787
+KVR_HOST_PORT=9090
+KVR_DB=/state/data/vocabulary.db
+```
+
+Keep the container listening on `0.0.0.0` for Docker port forwarding. Compose publishes only on the host's loopback interface. For a native run, use `KVR_PORT=9090 KVR_DB="$HOME/kvr.db" ./kvr`. Explicit `-addr IP:port` and `-db` flags override the environment. Avoid non-loopback native addresses on untrusted networks because KVR has no login.
+
+The image contains the Linux KVR executable. It runs as UID and GID 10001, with a read-only root filesystem in Compose. The built-in health check polls the settings endpoint. Compose restarts the service after engine restarts unless you explicitly stop it.
 
 Compose creates a separate named volume at `/state`. The default database is `/state/data/kvr/flashcards.db` and settings live at `/state/config/kvr/config.toml`. Settings paths refer to the container filesystem. Keep them under `/state` for persistence. The native database stays separate. Never run two instances against the same SQLite file.
 

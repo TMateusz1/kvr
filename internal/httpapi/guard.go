@@ -6,12 +6,12 @@ import (
 	"strings"
 )
 
-func guardLoopback(next http.Handler) http.Handler {
+func guardLocalHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 		w.Header().Set("Cache-Control", "no-store")
-		if !isLoopbackHost(r.Host) {
+		if !isLocalHost(r) {
 			writeError(w, http.StatusForbidden, "forbidden host")
 			return
 		}
@@ -31,7 +31,10 @@ func isWriteMethod(method string) bool {
 	return false
 }
 
-func isLoopbackHost(hostport string) bool {
+// Accept loopback names used by Docker port forwarding and the IP that
+// received this connection. Never resolve arbitrary Host headers via DNS.
+func isLocalHost(r *http.Request) bool {
+	hostport := r.Host
 	host := hostport
 	if h, _, err := net.SplitHostPort(hostport); err == nil {
 		host = h
@@ -41,7 +44,8 @@ func isLoopbackHost(hostport string) bool {
 		return true
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	local, _ := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	return ip != nil && (ip.IsLoopback() || (local != nil && ip.Equal(local.IP)))
 }
 
 func isSameOriginWrite(r *http.Request) bool {

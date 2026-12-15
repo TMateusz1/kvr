@@ -19,24 +19,25 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8787", "loopback IP and port")
-	path := flag.String("db", os.Getenv("KVR_DB"), "absolute SQLite filename (overrides KVR_DB and config.toml)")
-	container := flag.Bool("container", false, "listen on all IPv4 interfaces inside a container (publish to localhost only)")
-	health := flag.Bool("healthcheck", false, "check the local KVR server and exit")
-	flag.Parse()
-	if *health {
-		if err := checkHealth(*addr); err != nil {
-			log.Fatal(err)
-		}
+	opts, err := parseOptions(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
 		return
 	}
-	if err := run(*addr, *path, *container); err != nil {
+	if err != nil {
+		log.Fatal(err)
+	}
+	if opts.health {
+		err = checkHealth(healthAddress(opts.addr))
+	} else {
+		err = run(opts.addr, opts.db)
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
 }
 
 func checkHealth(addr string) error {
-	client := http.Client{Timeout: 3 * time.Second}
+	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{}}
 	response, err := client.Get("http://" + addr + "/api/settings")
 	if err != nil {
 		return err
@@ -48,14 +49,7 @@ func checkHealth(addr string) error {
 	return nil
 }
 
-func run(addr, path string, container bool) error {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil || !net.ParseIP(host).IsLoopback() {
-		return fmt.Errorf("expected a loopback address like 127.0.0.1:8787")
-	}
-	if container {
-		addr = net.JoinHostPort("0.0.0.0", port)
-	}
+func run(addr, path string) error {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
