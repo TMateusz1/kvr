@@ -28,7 +28,7 @@ git push -u origin HEAD
 
 ## Publish
 
-Use a new stable tag in the form `vMAJOR.MINOR.PATCH`. The workflow keeps the leading `v`. It never moves a `latest` image tag. There is no automatic version bump.
+Use a new stable tag in the form `vMAJOR.MINOR.PATCH`. The workflow keeps the leading `v`. It never moves a `latest` image tag. There is no automatic version bump. Update the image examples in [README.md](../README.md) and [.env.example](../.env.example) to match the new tag before publishing.
 
 ```sh
 git tag -a v1.2.3 -m "Release v1.2.3"
@@ -54,7 +54,7 @@ The local commands create no Git tag. All package output stays under ignored `di
 
 ## Deploy a pinned image
 
-Set `KVR_IMAGE=yourname/kvr:v1.2.3` in the Compose project's local `.env` file. Back up the volume as described in the [README](../README.md) before upgrading.
+Set `KVR_IMAGE=yourname/kvr:v1.2.3` in the Compose project's local `.env` file. Back up the volume using the [backup instructions](storage.md#docker-compose) before upgrading.
 
 ```sh
 docker compose pull kvr
