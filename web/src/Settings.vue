@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
   settings: { type: Object, default: null },
+  saveAi: { type: Function, required: true },
   save: { type: Function, required: true },
 });
 const emit = defineEmits(['error']);
@@ -18,9 +19,9 @@ const nextPathText = computed(
 const configPathText = computed(() => (props.settings && props.settings.configPath) || '—');
 
 watch(
-  () => props.settings,
-  (s) => { pathInput.value = (s && (s.nextPath || s.dbPath)) || ''; },
-  { immediate: true, deep: true },
+  () => props.settings?.nextPath || props.settings?.dbPath,
+  (path) => { pathInput.value = path || ''; },
+  { immediate: true },
 );
 
 async function savePath() {
@@ -33,6 +34,32 @@ async function savePath() {
     emit('error', err.message);
   } finally {
     saving.value = false;
+  }
+}
+
+const enabled = ref(props.settings?.ai?.enabled || false);
+const model = ref(props.settings?.ai?.model || '');
+const baseURL = ref(props.settings?.ai?.baseURL || 'https://api.openai.com/v1');
+const apiKey = ref('');
+const savingAI = ref(false);
+const reuseKey = computed(() => props.settings?.ai?.keySet
+  && props.settings.ai.baseURL === baseURL.value.trim().replace(/\/+$/, ''));
+
+async function saveAISettings() {
+  if (savingAI.value) return;
+  savingAI.value = true;
+  try {
+    const options = enabled.value
+      ? { enabled: true, model: model.value.trim(), baseURL: baseURL.value.trim(), apiKey: apiKey.value.trim() }
+      : { enabled: false, model: props.settings.ai.model, baseURL: props.settings.ai.baseURL, apiKey: '' };
+    await props.saveAi(options);
+    model.value = props.settings.ai.model;
+    baseURL.value = props.settings.ai.baseURL;
+    apiKey.value = '';
+  } catch (err) {
+    emit('error', err.message);
+  } finally {
+    savingAI.value = false;
   }
 }
 </script>
@@ -58,7 +85,7 @@ async function savePath() {
         </dl>
         <p id="set-override" class="badge badge-warn" :hidden="!override">
           <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
-          Path overridden by <code>-db</code> flag or <code>KVR_DB</code> — settings are read-only.
+          Path overridden by <code>-db</code> flag or <code>KVR_DB</code> — the path is read-only.
         </p>
       </div>
 
@@ -82,6 +109,46 @@ async function savePath() {
           Remove the <code>-db</code> flag or <code>KVR_DB</code> environment variable to change the path here.
         </p>
       </div>
+
+      <form v-if="settings?.ai" class="panel col-span-full min-w-0" @submit.prevent="saveAISettings">
+        <h2 class="panel-title flex items-center gap-2.5">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>AI features
+        </h2>
+        <label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-semibold">
+          <input id="ai-enabled" v-model="enabled" type="checkbox" class="size-4 accent-orange"
+                 :disabled="savingAI">
+          Enable AI
+        </label>
+        <p class="panel-text">
+          Only buttons marked AI send requests to your provider. Hints share both sides of the card,
+          summaries share words and rating counts, and card generation shares your topic.
+        </p>
+        <div v-if="enabled" class="mb-4 grid gap-3 sm:grid-cols-2">
+          <div class="field flex min-w-0 flex-col gap-1.5">
+            <label for="ai-model">Model</label>
+            <input id="ai-model" v-model="model" type="text" required :disabled="savingAI"
+                   autocomplete="off" spellcheck="false" placeholder="Provider model ID">
+          </div>
+          <div class="field flex min-w-0 flex-col gap-1.5">
+            <label for="ai-key">API key</label>
+            <input id="ai-key" v-model="apiKey" type="password" :required="!reuseKey" :disabled="savingAI"
+                   autocomplete="new-password" :placeholder="reuseKey ? 'Leave blank to keep saved key' : 'Enter a key for this URL'">
+          </div>
+          <div class="field col-span-full flex min-w-0 flex-col gap-1.5">
+            <label for="ai-url">OpenAI-compatible API base URL</label>
+            <input id="ai-url" v-model="baseURL" type="url" required :disabled="savingAI"
+                   autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+            <span class="text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">
+              For OpenRouter use https://openrouter.ai/api/v1. Changing the URL requires entering a key again.
+              KVR stores the key in your local config file.
+            </span>
+          </div>
+        </div>
+        <p v-else-if="settings.ai.keySet" class="panel-text">Turning AI off keeps your key in the local config file.</p>
+        <button id="ai-save" type="submit" class="btn btn-primary" :disabled="savingAI">
+          <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Save AI settings
+        </button>
+      </form>
 
       <div class="panel col-span-full">
         <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-sync"/></svg>Sync &amp; safety</h2>

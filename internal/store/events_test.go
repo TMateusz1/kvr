@@ -267,3 +267,27 @@ func TestPracticeValidation(t *testing.T) {
 	}
 	requireEvents(t, s, nil)
 }
+
+func TestFrequentMistakes(t *testing.T) {
+	s := openTestStore(t)
+	for _, id := range []int64{1, 2, 3} {
+		if _, err := s.Review(id, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Delete(3); err != nil {
+		t.Fatal(err)
+	}
+	for _, rating := range []int{2, 4} {
+		if _, err := s.Practice(2, rating, "weak"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	words, err := s.FrequentMistakes(t.Context())
+	if err != nil || len(words) != 2 {
+		t.Fatalf("words %v err %v", words, err)
+	}
+	if w := words[0]; w.Term != "Resilience" || w.Again != 1 || w.Hard != 1 || w.Reviews != 3 {
+		t.Fatalf("unexpected leading word: %+v", w)
+	}
+}

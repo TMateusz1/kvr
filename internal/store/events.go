@@ -66,3 +66,18 @@ func (s *Store) Practice(id int64, rating int, mode string) (ReviewEvent, error)
 	}
 	return ReviewEvent{CardID: id, At: now, Rating: rating, Practice: mode}, nil
 }
+
+// FrequentMistakes includes scheduled and practice ratings for current cards.
+func (s *Store) FrequentMistakes(ctx context.Context) ([]study.Mistake, error) {
+	rows, err := db.New(s.db).FrequentMistakes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	words := make([]study.Mistake, len(rows))
+	for i, r := range rows {
+		words[i] = study.Mistake{
+			Term: r.Term, Translation: r.Translation, Again: int(r.Again), Hard: int(r.Hard), Reviews: int(r.Reviews),
+		}
+	}
+	return words, nil
+}

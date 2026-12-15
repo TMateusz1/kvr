@@ -38,6 +38,18 @@ Stats shows your review history grouped by the browser's local day. Pick a perio
 
 Every rating records an event with the card ID, time and rating. Bonus events also carry their practice mode. Events stay after you delete a card and never include its text. Only reviews made after the upgrade to schema version 2 appear. KVR does not invent history for earlier reviews.
 
+## Optional AI tools
+
+AI is off by default. In **Settings**, check **Enable AI**, enter your provider's API key and model ID, and save. Use the default OpenAI base URL `https://api.openai.com/v1` or enter an OpenAI-compatible base URL such as `https://openrouter.ai/api/v1`. KVR appends `/chat/completions`. Changing providers requires entering a key again.
+
+Only clicking a button marked **AI** sends a request. Saving settings checks the fields locally. Provider charges may apply.
+
+- **Study → Hint** sends both sides of the card for context and asks for a brief definition in the language currently shown. The hint leaves the card and its schedule unchanged.
+- **Stats → Summarize mistakes** sends up to 100 current word pairs with the most Again and Hard ratings, plus their rating counts. It covers all time, including practice, regardless of the dashboard filters. The model looks for patterns by part of speech and industry or topic.
+- **Cards → Generate cards** lets you describe a topic and choose 1–30 words. **Generate and add** sends the topic and count, then saves the entire batch together. Check the translations before studying. Generated terms may overlap with cards already in your deck.
+
+KVR stores the key in plain text under `[ai]` in the local `config.toml`. Settings shows the file path. Turning AI off hides the tools and retains the key. To erase it, stop KVR and clear `api_key` with `enabled = false`. Protect config backups and keep KVR on a trusted device. Anyone with access to the app can use the configured provider.
+
 ## Build and check
 
 ```sh

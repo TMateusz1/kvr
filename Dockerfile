@@ -26,6 +26,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags="-s 
 FROM scratch
 ARG TARGETARCH
 COPY --from=binaries /kvr-linux-${TARGETARCH} /kvr
+COPY --from=base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=base --chown=10001:10001 /state /state
 ENV XDG_CONFIG_HOME=/state/config \
     XDG_DATA_HOME=/state/data

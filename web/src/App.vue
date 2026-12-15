@@ -45,9 +45,16 @@ async function load() {
 function openEditor(card = null) {
   editor.value?.open(card)
 }
+function dueOrder(a, b) {
+  return a.due - b.due || a.id - b.id
+}
+function addGenerated(batch) {
+  cards.value = [...cards.value, ...batch].sort(dueOrder)
+  notify(batch.length === 1 ? '1 card added' : `${batch.length} cards added`)
+}
 function replaceCard(card) {
   cards.value = [...cards.value.filter(c => c.id !== card.id), card]
-    .sort((a, b) => a.due - b.due || a.id - b.id)
+    .sort(dueOrder)
   return card
 }
 async function save(id, input) {
@@ -63,6 +70,11 @@ async function remove(id) {
 async function savePath(path) {
   settings.value = await api.savePath(path)
   notify('Path saved. Restart KVR to switch databases.')
+}
+
+async function saveAI(options) {
+  settings.value = await api.saveAI(options)
+  notify('AI settings saved')
 }
 
 const history = ref([])
@@ -181,12 +193,12 @@ onMounted(load)
   </header>
 
   <main v-if="settings" class="relative">
-    <Study :active="view === 'study'" :cards="cards" :review="review"
+    <Study :active="view === 'study'" :cards="cards" :ai-enabled="settings.ai?.enabled" :review="review"
            @add="openEditor()" @browse="view = 'cards'" @error="report" />
-    <Cards :active="view === 'cards'" :cards="cards" :remove="remove"
-           @edit="openEditor" @add="openEditor()" @error="report" />
-    <Stats :active="view === 'stats'" :cards="cards" :load="loadStats" @error="report" />
-    <Settings v-if="view === 'settings'" :settings="settings" :save="savePath" @error="report" />
+    <Cards :active="view === 'cards'" :cards="cards" :ai-enabled="settings.ai?.enabled" :remove="remove"
+           @generated="addGenerated" @edit="openEditor" @add="openEditor()" @error="report" />
+    <Stats :active="view === 'stats'" :cards="cards" :ai-enabled="settings.ai?.enabled" :load="loadStats" @error="report" />
+    <Settings v-if="view === 'settings'" :settings="settings" :save="savePath" :save-ai="saveAI" @error="report" />
     <CardEditor ref="editor" :save="save" />
   </main>
   <main v-else class="state-panel relative flex flex-col items-center gap-3.5 text-center" role="status">

@@ -1,0 +1,81 @@
+// Runs between study and practice in the disposable browser smoke database.
+const assert = require('node:assert/strict');
+const http = require('node:http');
+
+module.exports = async function ai(browser, url) {
+  const calls = [];
+  const replies = ['A brief definition.', 'A short mistake summary.',
+    '[{"term":"ledger","translation":"księga"}]'];
+  const provider = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const content = replies[calls.length];
+    calls.push({ path: req.url, auth: req.headers.authorization, ...JSON.parse(raw) });
+    res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+  });
+  await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
+  const page = await browser.newPage({ viewport: { width: 375, height: 740 } });
+  page.setDefaultTimeout(5000);
+  const tab = name => page.click('[data-view="' + name + '"]');
+  const save = async () => {
+    const response = page.waitForResponse(r => r.url().endsWith('/api/settings/ai'));
+    await page.click('#ai-save');
+    assert((await response).ok());
+    await page.waitForSelector('#ai-save:enabled');
+  };
+  try {
+    await page.goto(url);
+    await page.waitForSelector('#flashcard');
+    assert.equal(await page.locator('.ai-badge').count(), 0);
+    await tab('settings');
+    await page.check('#ai-enabled');
+    await page.fill('#ai-url', 'http://127.0.0.1:' + provider.address().port + '/v1');
+    await page.fill('#ai-model', 'test-model');
+    await page.fill('#ai-key', 'smoke-key');
+    await save();
+    await page.reload();
+    await page.waitForSelector('#ai-hint');
+    assert.equal(calls.length, 0);
+    await page.click('#ai-hint');
+    await page.getByText(replies[0]).waitFor();
+    assert.equal(await page.getAttribute('#flashcard', 'aria-pressed'), 'false');
+    await page.selectOption('#study-direction', 'pl-en');
+    await page.getByText(replies[0]).waitFor({ state: 'hidden' });
+    await tab('stats');
+    await page.waitForSelector('#ai-summary');
+    assert.equal(calls.length, 1);
+    await page.click('#ai-summary');
+    await page.getByText(replies[1]).waitFor();
+    await tab('cards');
+    await page.click('#ai-open-generator');
+    await page.fill('#ai-topic', 'Bookkeeping');
+    await page.fill('#ai-count', '1');
+    assert.equal(calls.length, 2);
+    await page.click('#ai-generate');
+    await page.locator('#cards-list .card-term').filter({ hasText: 'ledger' }).waitFor();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const cards = await (await page.request.get(url + '/api/cards')).json();
+    const added = cards.find(card => card.term === 'ledger');
+    assert.equal(added.translation, 'księga');
+    assert.equal(added.reviews, 0);
+    assert((await page.request.delete(url + '/api/cards/' + added.id)).ok());
+    await tab('settings');
+    await page.uncheck('#ai-enabled');
+    await save();
+    await tab('study');
+    assert.equal(await page.locator('.ai-badge').count(), 0);
+    assert.equal(calls.length, 3);
+    const mistakes = JSON.parse(calls[1].messages[1].content);
+    assert.deepEqual(mistakes.map(word => [word.term, word.again, word.hard]), [['Resilience', 1, 0]]);
+    assert.equal(JSON.parse(calls[2].messages[1].content).topic, 'Bookkeeping');
+    for (const call of calls) {
+      assert.equal(call.path, '/v1/chat/completions');
+      assert.equal(call.model, 'test-model');
+      assert.equal(call.auth, 'Bearer smoke-key');
+    }
+  } finally {
+    await page.close();
+    provider.close();
+    provider.closeAllConnections();
+  }
+};

@@ -6,6 +6,7 @@ The entry point in `cmd/kvr/main.go` reads the environment, parses flags, opens 
 
 | Package | Responsibility |
 | --- | --- |
+| `internal/ai` | On-demand OpenAI-compatible chat completions, prompts and generated card validation. |
 | `internal/study` | `Card`, rating constants and the pure `Schedule` function. Callers supply the clock value. |
 | `internal/config` | XDG lookup, TOML defaults, overrides and atomic path changes. |
 | `internal/store` | SQLite connection policy, Goose migrations, seed data, card queries, review transactions and statistics. The store serializes changes to its settings and supplies SQLite path validation to config. |
@@ -57,3 +58,9 @@ The server accepts loopback hosts and the IP that received the connection. It re
 | POST /api/cards/{id}/practice | Record a bonus rating from 1 to 4 with a practice mode of weak, mistakes, ahead, random, reverse, endless or all. Returns the saved event with 200 and leaves the schedule unchanged. |
 | GET /api/stats | List review events in chronological order as a JSON array of {cardId, at, rating, practice?}. at is Unix seconds. practice carries the bonus mode and is omitted for scheduled reviews. The array is empty without recorded reviews. |
 | GET or PUT /api/settings | Read settings or save an absolute dbPath for next launch. |
+| PUT /api/settings/ai | Save enabled, model, baseURL and apiKey immediately. Settings responses include ai.keySet and omit the secret. |
+| POST /api/ai/hint | Accept cardId and language (en or pl) and return a definition as text in a JSON object. |
+| POST /api/ai/summary | Accept an empty object and return text for the 100 current cards with the most lifetime Again and Hard ratings, including practice. |
+| POST /api/ai/generate | Accept topic and count (1–30), validate the model response and insert the cards in one transaction. Return the new cards with 201. |
+
+AI defaults to disabled. The TOML table `[ai]` contains `enabled`, `api_key`, `model` and `base_url`. It shares the atomic config writer with database path updates. An empty key on save reuses a stored key only for the same base URL. Each AI action requires a button click and a same-origin POST. Disabled actions return 403 before reading card data. The provider call runs within the request context with a 24-second timeout and redirects disabled. No database transaction spans a provider call. The scratch image includes the build image's CA bundle for provider HTTPS.

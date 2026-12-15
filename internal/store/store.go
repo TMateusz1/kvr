@@ -56,3 +56,10 @@ func (s *Store) SetPath(path string) error {
 	defer s.mu.Unlock()
 	return s.settings.SavePath(path, validateDBPath)
 }
+
+// SetAI serializes changes to the provider and database settings.
+func (s *Store) SetAI(ai config.AI) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.SaveAI(ai)
+}

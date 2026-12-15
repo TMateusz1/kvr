@@ -12,3 +12,12 @@ type Card struct {
 	Ease        float64 `json:"ease"`
 	Reviews     int     `json:"reviews"`
 }
+
+// Mistake groups all ratings for a card rated Again or Hard at least once.
+type Mistake struct {
+	Term        string `json:"term"`
+	Translation string `json:"translation"`
+	Again       int    `json:"again"`
+	Hard        int    `json:"hard"`
+	Reviews     int    `json:"reviews"`
+}

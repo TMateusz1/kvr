@@ -12,6 +12,7 @@ import (
 
 // Settings describes the resolved configuration exposed over the API.
 type Settings struct {
+	AI         AI     `json:"ai"`
 	ConfigPath string `json:"configPath"`
 	DBPath     string `json:"dbPath"`
 	NextPath   string `json:"nextPath"`
@@ -20,6 +21,7 @@ type Settings struct {
 
 type config struct {
 	DBPath string `toml:"db_path"`
+	AI     AI     `toml:"ai"`
 }
 
 func configPath() (string, error) {
@@ -58,7 +60,7 @@ func loadOrCreateConfig(path string) (config, error) {
 		if err != nil {
 			return config{}, err
 		}
-		cfg := config{DBPath: def}
+		cfg := config{DBPath: def, AI: AI{BaseURL: defaultBaseURL}}
 		if err := writeConfig(path, cfg); err != nil {
 			return config{}, err
 		}
@@ -124,7 +126,11 @@ func Load(override string) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	settings := Settings{ConfigPath: path, DBPath: cfg.DBPath, NextPath: cfg.DBPath}
+	cfg.AI.normalize()
+	if err := cfg.AI.validate(); err != nil {
+		return Settings{}, fmt.Errorf("invalid AI settings in %s: %w", path, err)
+	}
+	settings := Settings{AI: cfg.AI, ConfigPath: path, DBPath: cfg.DBPath, NextPath: cfg.DBPath}
 	if override != "" {
 		settings.DBPath = override
 		settings.Override = true
@@ -140,7 +146,7 @@ func (s *Settings) SavePath(path string, validate func(string) error) error {
 	if err := validate(path); err != nil {
 		return err
 	}
-	if err := writeConfig(s.ConfigPath, config{DBPath: path}); err != nil {
+	if err := writeConfig(s.ConfigPath, config{DBPath: path, AI: s.AI}); err != nil {
 		return err
 	}
 	s.NextPath = path

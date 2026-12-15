@@ -176,3 +176,19 @@ func TestReviewPersists(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateBatchRollsBack(t *testing.T) {
+	s := openTestStore(t)
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_batch BEFORE INSERT ON cards WHEN NEW.term='second'
+	BEGIN SELECT RAISE(ABORT, 'rejected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.CreateBatch(t.Context(), []study.Card{{Term: "first", Translation: "pierwszy"}, {Term: "second", Translation: "drugi"}})
+	if err == nil {
+		t.Fatal("expected insertion failure")
+	}
+	cards, err := s.List()
+	if err != nil || len(cards) != 8 {
+		t.Fatalf("expected only seed cards, got %d cards, err %v", len(cards), err)
+	}
+}

@@ -2,15 +2,17 @@
 import { computed, ref } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { fmtDue, now } from './time.js';
+import AiGenerator from './AiGenerator.vue';
 import WordStats from './WordStats.vue';
 
 const props = defineProps({
+  aiEnabled: Boolean,
   cards: { type: Array, required: true },
   active: { type: Boolean, default: false },
   remove: { type: Function, required: true },
 });
 
-const emit = defineEmits(['add', 'edit', 'error']);
+const emit = defineEmits(['add', 'edit', 'error', 'generated']);
 
 const query = ref('');
 const searchInput = ref(null);
@@ -81,13 +83,14 @@ useEventListener(document, 'keydown', onKeydown);
   <section id="view-cards" class="min-h-[calc(100vh_-_56px)]" aria-label="Cards" :hidden="!active">
     <div class="mx-auto max-w-[860px] px-5 pb-20 pt-8">
       <div class="cards-toolbar mb-5 flex items-center gap-4">
-        <div class="search-box flex h-[42px] flex-1 items-center gap-2.5">
+        <div class="search-box flex min-w-0 h-[42px] flex-1 items-center gap-2.5">
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
           <input type="search" id="search-input" ref="searchInput" v-model="query" class="h-full min-w-0 flex-1"
                  placeholder="Search term, translation, notes…" aria-label="Search cards" autocomplete="off">
           <kbd>/</kbd>
         </div>
         <span id="cards-count" class="cards-count" role="status">{{ countLabel }}</span>
+        <AiGenerator v-if="aiEnabled" @generated="emit('generated', $event)" />
       </div>
       <ul id="cards-list" class="flex list-none flex-col gap-2.5 p-0 m-0" :hidden="shown.length === 0">
         <li v-for="c in shown" :key="c.id" class="card-row flex items-center gap-4" :data-id="c.id">

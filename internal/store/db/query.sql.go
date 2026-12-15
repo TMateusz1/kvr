@@ -56,6 +56,55 @@ func (q *Queries) DeleteCard(ctx context.Context, id int64) (int64, error) {
 	return id_2, err
 }
 
+const frequentMistakes = `-- name: FrequentMistakes :many
+SELECT c.term, c.translation,
+       COUNT(CASE WHEN e.rating = 1 THEN 1 END) AS again,
+       COUNT(CASE WHEN e.rating = 2 THEN 1 END) AS hard,
+       COUNT(*) AS reviews
+FROM cards c JOIN review_events e ON c.id = e.card_id
+GROUP BY c.id
+HAVING again + hard > 0
+ORDER BY again + hard DESC, again DESC, c.id
+LIMIT 100
+`
+
+type FrequentMistakesRow struct {
+	Term        string
+	Translation string
+	Again       int64
+	Hard        int64
+	Reviews     int64
+}
+
+func (q *Queries) FrequentMistakes(ctx context.Context) ([]FrequentMistakesRow, error) {
+	rows, err := q.db.QueryContext(ctx, frequentMistakes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FrequentMistakesRow
+	for rows.Next() {
+		var i FrequentMistakesRow
+		if err := rows.Scan(
+			&i.Term,
+			&i.Translation,
+			&i.Again,
+			&i.Hard,
+			&i.Reviews,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getCard = `-- name: GetCard :one
 SELECT id, term, translation, notes, due, interval, ease, reviews
 FROM cards

@@ -181,6 +181,7 @@ async function practice(browser, url) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   try {
     await study(browser, process.argv[2], Number(process.argv[3]));
+    await require('./ai.cjs')(browser, process.argv[2]);
     await practice(browser, process.argv[2]);
     console.log('Study browser checks passed');
   } finally {

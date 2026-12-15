@@ -36,3 +36,14 @@ SELECT cards.id, sqlc.arg(at), sqlc.arg(rating), sqlc.arg(practice) FROM cards W
 SELECT id, card_id, at, rating, practice
 FROM review_events
 ORDER BY at, id;
+
+-- name: FrequentMistakes :many
+SELECT c.term, c.translation,
+       COUNT(CASE WHEN e.rating = 1 THEN 1 END) AS again,
+       COUNT(CASE WHEN e.rating = 2 THEN 1 END) AS hard,
+       COUNT(*) AS reviews
+FROM cards c JOIN review_events e ON c.id = e.card_id
+GROUP BY c.id
+HAVING again + hard > 0
+ORDER BY again + hard DESC, again DESC, c.id
+LIMIT 100;

@@ -1,5 +1,7 @@
 <script setup>
 import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import AiResponse from './AiResponse.vue';
+import { api } from './api';
 import WordStats from './WordStats.vue';
 import {
   RATINGS, WEEKDAYS, barHeight, busiestDay, currentStreak, dailyCounts, dailySeries,
@@ -9,6 +11,7 @@ import {
 } from './stats.js';
 
 const props = defineProps({
+  aiEnabled: Boolean,
   cards: { type: Array, required: true },
   active: { type: Boolean, default: false },
   load: { type: Function, required: true },
@@ -85,6 +88,10 @@ async function refresh() {
 
 // The API already returns events in chronological order.
 const allEvents = computed(() => (history ? history.value : fetched.value) || []);
+const hasMistakes = computed(() => {
+  const ids = new Set(props.cards.map(c => c.id));
+  return allEvents.value.some(e => e.rating <= 2 && ids.has(e.cardId));
+});
 const sourceEvents = computed(() => allEvents.value.filter(
   (e) => (source.value === 'practice' ? e.practice : !e.practice),
 ));
@@ -230,6 +237,21 @@ onBeforeUnmount(stopClock);
 <template>
   <section id="view-stats" class="min-h-[calc(100vh_-_56px)]" aria-label="Stats" :hidden="!active">
     <div class="mx-auto max-w-[860px] px-5 pb-20 pt-8">
+      <div v-if="aiEnabled && active" class="panel mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-[min(100%,260px)] flex-1">
+          <h2 class="m-0 text-base">Mistake patterns</h2>
+          <p class="mb-0 mt-1 text-sm leading-relaxed text-muted">
+            <template v-if="hasMistakes">
+              Compare word types and topics across up to 100 cards with the most Again and Hard ratings.
+              Includes scheduled reviews and practice across all time periods.
+            </template>
+            <template v-else>Rate a card Again or Hard to unlock an all-time summary.</template>
+          </p>
+        </div>
+        <AiResponse v-if="hasMistakes" id="ai-summary" :request="api.summary">
+          Summarize mistakes
+        </AiResponse>
+      </div>
       <div class="stats-toolbar mb-3 flex items-center justify-between gap-3">
         <div id="stats-period" class="period-picker inline-flex min-w-0 gap-0.5" role="group" aria-label="Stats period">
           <button v-for="p in PERIODS" :key="p.value" type="button" class="period-btn"

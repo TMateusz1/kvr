@@ -29,11 +29,15 @@ func (s *Store) List() ([]study.Card, error) {
 // Create inserts a card with fresh scheduling state, ignoring any scheduling
 // fields set on c.
 func (s *Store) Create(c study.Card) (study.Card, error) {
-	r, err := db.New(s.db).CreateCard(context.Background(), db.CreateCardParams{
+	return insertCard(context.Background(), db.New(s.db), c, s.now())
+}
+
+func insertCard(ctx context.Context, q *db.Queries, c study.Card, due int64) (study.Card, error) {
+	r, err := q.CreateCard(ctx, db.CreateCardParams{
 		Term:        c.Term,
 		Translation: c.Translation,
 		Notes:       c.Notes,
-		Due:         s.now(),
+		Due:         due,
 		Ease:        study.DefaultEase,
 	})
 	if err != nil {
@@ -112,4 +116,32 @@ func cardFromDB(r db.Card) study.Card {
 		Ease:        r.Ease,
 		Reviews:     int(r.Reviews),
 	}
+}
+
+// Card returns a single card without changing its schedule.
+func (s *Store) Card(ctx context.Context, id int64) (study.Card, error) {
+	r, err := db.New(s.db).GetCard(ctx, id)
+	return cardFromDB(r), err
+}
+
+// CreateBatch saves all cards together with the same initial due time.
+func (s *Store) CreateBatch(ctx context.Context, cards []study.Card) ([]study.Card, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := db.New(tx)
+	due := s.now()
+	saved := make([]study.Card, len(cards))
+	for i, c := range cards {
+		saved[i], err = insertCard(ctx, q, c, due)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return saved, nil
 }

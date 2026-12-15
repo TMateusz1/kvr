@@ -187,6 +187,19 @@ code {
 }
 .btn-ghost:hover:not(:disabled) { background: var(--slate-2); border-color: rgba(255, 255, 255, 0.2); }
 
+.ai-badge {
+  border-radius: 5px;
+  padding: 3px 5px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  background: var(--orange-dim);
+  color: var(--orange-soft);
+}
+.btn-primary .ai-badge { background: var(--obsidian); }
+#ai-hint { padding: 8px 10px; font-size: 0.82rem; }
+
 .btn-danger {
   color: #fff;
   background: linear-gradient(180deg, #FF6B6B, #E64545);

@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kvr/internal/config"
 	"kvr/internal/store"
 )
 
@@ -32,6 +33,10 @@ func New(s *store.Store, assets fs.FS) http.Handler {
 		api.Get("/stats", srv.stats)
 		api.Get("/settings", srv.getSettings)
 		api.Put("/settings", srv.updateSettings)
+		api.Put("/settings/ai", srv.updateAI)
+		api.Post("/ai/hint", srv.hint)
+		api.Post("/ai/summary", srv.summary)
+		api.Post("/ai/generate", srv.generate)
 		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "not found")
 		})
@@ -79,6 +84,29 @@ func (s *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.SetPath(in.DBPath); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.store.Settings())
+}
+
+func (s *server) updateAI(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled *bool  `json:"enabled"`
+		APIKey  string `json:"apiKey"`
+		Model   string `json:"model"`
+		BaseURL string `json:"baseURL"`
+	}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	if in.Enabled == nil {
+		writeError(w, http.StatusBadRequest, "enabled is required")
+		return
+	}
+	if err := s.store.SetAI(config.AI{
+		Enabled: *in.Enabled, APIKey: in.APIKey, Model: in.Model, BaseURL: in.BaseURL,
+	}); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

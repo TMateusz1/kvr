@@ -3,10 +3,13 @@ import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { fmtDue, now } from './time.js';
 import { practicePool, endlessPick } from './practice.js';
+import AiResponse from './AiResponse.vue';
+import { api } from './api';
 import WordStats from './WordStats.vue';
 import PracticeMenu from './PracticeMenu.vue';
 
 const props = defineProps({
+  aiEnabled: Boolean,
   cards: { type: Array, required: true },
   active: { type: Boolean, default: false },
   review: { type: Function, required: true },
@@ -67,6 +70,7 @@ const answer = computed(() => (currentCard.value ? answerOf(currentCard.value) :
 const notesText = computed(() => (currentCard.value && currentCard.value.notes) || '');
 const promptLang = computed(() => effectiveDirection.value.slice(0, 2));
 const answerLang = computed(() => effectiveDirection.value.slice(3));
+const shownLang = computed(() => (flipped.value ? answerLang.value : promptLang.value));
 const frontLang = computed(() => (effectiveDirection.value === 'en-pl' ? 'English' : 'Polish'));
 const backLang = computed(() => (effectiveDirection.value === 'en-pl' ? 'Polish' : 'English'));
 const placeholder = computed(() => (effectiveDirection.value === 'en-pl' ? 'Type in Polish…' : 'Type in English…'));
@@ -406,7 +410,7 @@ onBeforeUnmount(stopClock);
         </div>
       </div>
 
-      <div id="card-scene" class="flex flex-col gap-5" :hidden="!currentCard">
+      <div id="card-scene" class="relative flex flex-col gap-5" :hidden="!currentCard">
         <button type="button" id="flashcard" ref="flashcard" class="flashcard block w-full" :class="{ flipped }"
                 :aria-pressed="String(flipped)" :aria-disabled="String(isWrite)" :tabindex="isWrite ? -1 : 0"
                 :aria-label="cardAriaLabel" @click="flip">
@@ -422,6 +426,14 @@ onBeforeUnmount(stopClock);
             </span>
           </span>
         </button>
+
+        <AiResponse v-if="aiEnabled && active && currentCard"
+                    :key="`${currentCard.id}-${shownLang}-${session.pos}`"
+                    id="ai-hint" class="absolute top-3 right-3" :language="shownLang"
+                    :request="() => api.hint(currentCard.id, shownLang)"
+                    :aria-label="shownLang === 'en' ? 'AI hint in English' : 'AI hint in Polish'">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>Hint
+        </AiResponse>
 
         <form id="answer-form" class="answer-form flex flex-col gap-2" :hidden="!isWrite || flipped || !currentCard"
               @submit.prevent="checkAnswer">
