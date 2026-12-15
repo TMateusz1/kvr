@@ -1,0 +1,11 @@
+/kvr
+*.db
+*.db-*
+.DS_Store
+/.dev/
+/web/node_modules/
+/web/dist/
+/kvr-backup-*/
+/dist/
+.env
+.env.*

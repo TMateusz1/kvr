@@ -1,0 +1,15 @@
+amends "package://github.com/jdx/hk/releases/download/v2.10.0/hk@2.10.0#/Config.pkl"
+
+local checks = new Mapping<String, Step> {
+  ["format"] {
+    glob = List("**/*.go")
+    check = "test -z \"$(gofmt -l {{files}})\""
+    fix = "gofmt -w {{files}}"
+  }
+  ["quality"] { check = "mise run check" }
+}
+
+hooks {
+  ["pre-commit"] { steps = checks }
+  ["check"] { steps = checks }
+}

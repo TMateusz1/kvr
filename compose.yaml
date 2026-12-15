@@ -1,0 +1,21 @@
+name: kvr
+
+services:
+  kvr:
+    build: .
+    image: ${KVR_IMAGE:-kvr:local}
+    ports:
+      - "127.0.0.1:${KVR_PORT:-8787}:8787"
+    volumes:
+      - state:/state
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m
+    restart: unless-stopped
+
+volumes:
+  state:

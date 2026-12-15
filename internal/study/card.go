@@ -1,0 +1,14 @@
+// Package study defines flashcards and their scheduling rules.
+package study
+
+// Card is one flashcard; Due is Unix seconds and Interval is days.
+type Card struct {
+	ID          int64   `json:"id"`
+	Term        string  `json:"term"`
+	Translation string  `json:"translation"`
+	Notes       string  `json:"notes"`
+	Due         int64   `json:"due"`
+	Interval    int     `json:"interval"`
+	Ease        float64 `json:"ease"`
+	Reviews     int     `json:"reviews"`
+}

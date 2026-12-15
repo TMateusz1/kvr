@@ -1,0 +1,58 @@
+// Package store persists flashcards in a local SQLite database and manages
+// the TOML configuration that selects the database file for the next start.
+package store
+
+import (
+	"database/sql"
+	"sync"
+	"time"
+
+	"kvr/internal/config"
+)
+
+// Store owns a single SQLite connection and the resolved settings.
+type Store struct {
+	db       *sql.DB
+	mu       sync.Mutex
+	settings config.Settings
+	now      func() int64
+}
+
+// Open resolves the database path from override (flag/env, empty when unset),
+// then the config file, creating missing parents and config along the way.
+func Open(override string) (*Store, error) {
+	settings, err := config.Load(override)
+	if err != nil {
+		return nil, err
+	}
+	db, err := openDB(settings.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{db: db, settings: settings, now: func() int64 { return time.Now().Unix() }}
+	if err := s.initSchema(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close releases the database connection.
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+// Settings reports the active paths; NextPath takes effect on restart.
+func (s *Store) Settings() config.Settings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings
+}
+
+// SetPath validates path as a writable SQLite file and atomically records it
+// in the config. The switch happens on restart; no data is copied.
+func (s *Store) SetPath(path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.SavePath(path, validateDBPath)
+}

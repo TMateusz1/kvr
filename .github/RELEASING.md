@@ -1,0 +1,58 @@
+# Publishing KVR
+
+[CI and release](workflows/ci.yml) runs on pull requests, pushes to `main` or `master`, and pushes of tags starting with `v`. The verification job uses a read-only GitHub token. The release job runs only for a tag push after verification succeeds. No external service or paid runner is required. Standard GitHub-hosted Linux runners are free for public repositories. Private repositories use the account's included allowance, so check [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and set a spending limit if needed.
+
+## One-time setup
+
+1. Create an empty GitHub repository. Push this commit and allow GitHub Actions to run the pinned actions in the workflow. The release job requests `contents: write` for GitHub's built-in token. No personal GitHub token is required.
+2. Create the Docker Hub repository, normally `<username>/kvr`. Create a [Docker Hub access token](https://docs.docker.com/security/access-tokens/personal-access-tokens/) with read and write access. Keep the token out of Git.
+3. In GitHub, open **Settings → Secrets and variables → Actions**. Add the values below.
+4. Restrict creation, modification and deletion of `v*` tags to trusted maintainers using a ruleset where available. Release tags should point to reviewed commits. Enable squash merges and use Conventional Commit titles for pull requests.
+
+| Type | Name | Value |
+| --- | --- | --- |
+| Repository variable | `DOCKERHUB_USERNAME` | Docker Hub login, in lowercase |
+| Repository secret | `DOCKERHUB_TOKEN` | Docker Hub access token |
+| Optional repository variable | `DOCKERHUB_IMAGE` | Lowercase `namespace/repository` without host or tag. Defaults to `<username>/kvr`. |
+
+For an empty remote, replace the owner and repository below. The workflow supports either default branch name.
+
+```sh
+git remote add origin git@github.com:OWNER/kvr.git
+git push -u origin HEAD
+```
+
+## Publish
+
+Use a new stable tag in the form `vMAJOR.MINOR.PATCH`. The workflow keeps the leading `v`. It never moves a `latest` image tag. There is no automatic version bump.
+
+```sh
+git tag -a v1.2.3 -m "Release v1.2.3"
+git push origin v1.2.3
+```
+
+The example publishes a GitHub Release named **KVR v1.2.3** and a Docker Hub image named `<username>/kvr:v1.2.3`. The release contains SHA256SUMS and four archives for Linux and macOS on AMD64 and ARM64. Each archive contains one executable named `kvr`. macOS builds are not Developer ID signed or notarized. The multi-platform image contains the corresponding Linux executable from those same builds.
+
+The workflow creates a draft on GitHub, uploads verified assets, pushes the Docker manifest, then publishes the draft. The two services cannot publish atomically. If the push fails, fix the credentials or permissions and rerun the failed job for the same unchanged tag. It refreshes draft assets and refuses to replace a published release. If Docker succeeded and only final publication failed, verify the draft and publish it in GitHub. Never reuse a released tag for different code.
+
+## Check locally without publishing
+
+```sh
+mise run check
+mise run smoke
+bash scripts/package.sh v0.0.0
+bash tests/release.sh v0.0.0
+docker buildx build --platform linux/amd64,linux/arm64 \
+  --build-context binaries=dist/bin --output type=local,dest=dist/images .
+```
+
+The local commands create no Git tag. All package output stays under ignored `dist/`. The regular Dockerfile also builds directly from source without the named context.
+
+## Deploy a pinned image
+
+Set `KVR_IMAGE=yourname/kvr:v1.2.3` in the Compose project's local `.env` file. Back up the volume as described in the [README](../README.md) before upgrading.
+
+```sh
+docker compose pull kvr
+docker compose up -d --no-build --wait
+```

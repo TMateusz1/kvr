@@ -1,0 +1,80 @@
+# KVR · Key-Value Repeater
+
+Run `./kvr` and open http://127.0.0.1:8787 in your browser. Stop with Ctrl+C. The executable contains the whole UI and SQLite engine. No account or network service is required.
+
+## Study
+
+Choose **English → Polish** or **Polish → English** and a mode.
+
+- **Reveal** flips the card on a click or Space.
+- **Write** lets you type your answer and press Enter to check it. Choose **Show answer** to skip. Case and extra whitespace are ignored. Polish accents count.
+
+Rate with **1** Again, **2** Hard, **3** Good or **4** Easy. Only rating changes the schedule. Both directions share the same review history. This browser remembers your choices.
+
+## Build and check
+
+```sh
+mise trust
+mise install
+mise exec -- hk install --mise
+mise run build
+mise run test
+mise run lint
+mise exec -- hk run pre-commit --all
+mise run smoke
+mise run run
+```
+
+Use `mise run dev` for isolated data under `.dev/`. The smoke test uses Bash, curl and jq. With Playwright and its Chromium installed, run `KVR_BROWSER=1 mise run smoke` to test both directions and modes in an isolated browser. Run `hk run pre-commit` to check staged changes. Rebuild after changing web assets. The build uses Node to compile the Vue 3 client and Go to embed it. Only the resulting `kvr` executable is needed at runtime. To build without mise, run the following from the repository root.
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+CGO_ENABLED=0 go build -trimpath -o kvr ./cmd/kvr
+```
+
+## Docker Compose
+
+```sh
+docker compose up -d --build --wait
+docker compose ps
+docker compose logs -f kvr
+```
+
+Open http://127.0.0.1:8787. To use a different local port, set `KVR_PORT=8788` in your shell or Compose environment. The image contains the Linux KVR executable. It runs as UID and GID 10001, with a read-only root filesystem in Compose. The built-in health check polls the settings endpoint. Compose restarts the service after engine restarts unless you explicitly stop it.
+
+Compose creates a separate named volume at `/state`. The default database is `/state/data/kvr/flashcards.db` and settings live at `/state/config/kvr/config.toml`. Settings paths refer to the container filesystem. Keep them under `/state` for persistence. The native database stays separate. Never run two instances against the same SQLite file.
+
+### Back up and upgrade
+
+Stop KVR before copying the volume contents. Run these commands from the same Compose project directory.
+
+```sh
+docker compose stop kvr
+backup="kvr-backup-$(date +%Y%m%d-%H%M%S)"
+mkdir -m 700 "$backup"
+docker compose cp kvr:/state/. "$backup/"
+docker compose up -d --build --wait
+```
+
+Keep a copy outside the project. Verify that the backup includes the config and database. To restore, stop the service, preserve the current files, then copy your backup into the mounted volume with ownership 10001:10001 before starting it again. `docker compose down` retains the named volume. Adding `-v` deletes it.
+
+KVR has no authentication. Keep the port bound to localhost. The `-container` flag is for the isolated container network and listens on all IPv4 interfaces there. Avoid sharing its network with untrusted containers.
+
+## Data
+
+Settings shows the current file and the configuration location. By default these are `~/.local/share/kvr/flashcards.db` and `~/.config/kvr/config.toml`, respecting XDG_DATA_HOME and XDG_CONFIG_HOME. To select a different database, save an absolute file path in Settings and restart. A fresh file gets sample cards. To move existing cards, stop KVR first, copy the closed database to the desired destination, then edit config.toml before restarting.
+
+```toml
+db_path = "/Users/me/Google Drive/KVR/flashcards.db"
+```
+
+For temporary selection use `./kvr -db "/absolute/path/cards.db"` or KVR_DB. To change port use `./kvr -addr 127.0.0.1:9090`.
+
+Prefer a local disk. For a synced folder, mark the file available offline and pause sync during use. Run one instance on one machine at a time. Close it and finish syncing before opening elsewhere. Keep separate backups. SQLite locking cannot coordinate independent cloud copies. Avoid streaming and network filesystems. Anyone with local access to the port can read and modify cards and select database paths.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for storage, scheduling and extension points.
+
+## Releases
+
+See [Publishing KVR](.github/RELEASING.md) for the GitHub Actions setup, Docker Hub credentials, release tags, local packaging checks and deployment of a pinned image.

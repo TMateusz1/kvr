@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 160" preserveAspectRatio="none">
+<defs>
+<linearGradient id="fire">
+<stop stop-color="#ff8438"/>
+<stop offset=".48" stop-color="#ff7722" stop-opacity=".18"/>
+<stop offset="1" stop-color="#ff8d49"/>
+</linearGradient>
+</defs>
+<g fill="none" stroke="url(#fire)" stroke-width="1.6" stroke-dasharray=".1 6" stroke-linecap="round">
+<path opacity="0.76" d="M-5 35 C175 28 209 206 430 120 S660 80 805 12"/>
+<path opacity="0.74" d="M-5 40 C175 36 209 202 430 122 S660 86 805 16"/>
+<path opacity="0.72" d="M-5 45 C175 44 209 198 430 124 S660 92 805 20"/>
+<path opacity="0.71" d="M-5 50 C175 52 209 194 430 126 S660 98 805 24"/>
+<path opacity="0.69" d="M-5 55 C175 60 209 190 430 128 S660 104 805 28"/>
+<path opacity="0.67" d="M-5 60 C175 68 209 186 430 130 S660 110 805 32"/>
+<path opacity="0.65" d="M-5 65 C175 76 209 182 430 132 S660 116 805 36"/>
+<path opacity="0.63" d="M-5 70 C175 84 209 178 430 134 S660 122 805 40"/>
+<path opacity="0.62" d="M-5 75 C175 92 209 174 430 136 S660 128 805 44"/>
+<path opacity="0.60" d="M-5 80 C175 100 209 170 430 138 S660 134 805 48"/>
+<path opacity="0.58" d="M-5 85 C175 108 209 166 430 140 S660 140 805 52"/>
+<path opacity="0.56" d="M-5 90 C175 116 209 162 430 142 S660 146 805 56"/>
+<path opacity="0.54" d="M-5 95 C175 124 209 158 430 144 S660 152 805 60"/>
+<path opacity="0.53" d="M-5 100 C175 132 209 154 430 146 S660 158 805 64"/>
+<path opacity="0.51" d="M-5 105 C175 140 209 150 430 148 S660 164 805 68"/>
+<path opacity="0.49" d="M-5 110 C175 148 209 146 430 150 S660 170 805 72"/>
+<path opacity="0.47" d="M-5 115 C175 156 209 142 430 152 S660 176 805 76"/>
+<path opacity="0.45" d="M-5 120 C175 164 209 138 430 154 S660 182 805 80"/>
+<path opacity="0.44" d="M-5 125 C175 172 209 134 430 156 S660 188 805 84"/>
+<path opacity="0.42" d="M-5 130 C175 180 209 130 430 158 S660 194 805 88"/>
+<path opacity="0.40" d="M-5 135 C175 188 209 126 430 160 S660 200 805 92"/>
+<path opacity="0.38" d="M-5 140 C175 196 209 122 430 162 S660 206 805 96"/>
+<path opacity="0.36" d="M-5 145 C175 204 209 118 430 164 S660 212 805 100"/>
+<path opacity="0.35" d="M-5 150 C175 212 209 114 430 166 S660 218 805 104"/>
+<path opacity="0.33" d="M-5 155 C175 220 209 110 430 168 S660 224 805 108"/>
+<path opacity="0.31" d="M-5 160 C175 228 209 106 430 170 S660 230 805 112"/>
+<path opacity="0.29" d="M-5 165 C175 236 209 102 430 172 S660 236 805 116"/>
+<path opacity="0.27" d="M-5 170 C175 244 209 98 430 174 S660 242 805 120"/>
+<path opacity="0.26" d="M-5 175 C175 252 209 94 430 176 S660 248 805 124"/>
+<path opacity="0.24" d="M-5 180 C175 260 209 90 430 178 S660 254 805 128"/>
+</g></svg>

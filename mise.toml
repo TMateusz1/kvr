@@ -1,0 +1,73 @@
+[tools]
+node = "26.13.1"
+go = "1.27.4"
+hk = "2.10.0"
+golangci-lint = "2.15.0"
+
+[env]
+HK_MISE = "1"
+# modernc.org/sqlite is a pure-Go driver: no C toolchain needed, and the binary
+# stays reproducible on machines without a compiler.
+CGO_ENABLED = "0"
+
+[tasks."web:deps"]
+description = "Install the locked frontend dependencies"
+sources = ["web/package.json", "web/package-lock.json"]
+outputs = ["web/node_modules/.package-lock.json"]
+run = "npm --prefix web ci --no-fund --no-audit"
+
+[tasks.web]
+description = "Compile the Vue client for Go embed"
+depends = ["web:deps"]
+run = "npm --prefix web run build"
+sources = ["web/package*.json", "web/src/**", "web/index.html", "web/style.css", "web/wave.svg", "web/vite.config.js"]
+outputs = ["web/dist/index.html"]
+
+[tasks.dev]
+depends = ["web"]
+description = "Run from source with repo-local XDG state so ~/.config/kvr is never touched"
+run = """
+mkdir -p .dev/xdg/config .dev/xdg/data
+env -u KVR_DB \
+  XDG_CONFIG_HOME="$PWD/.dev/xdg/config" \
+  XDG_DATA_HOME="$PWD/.dev/xdg/data" \
+  go run ./cmd/kvr -addr 127.0.0.1:8787
+"""
+
+[tasks.build]
+depends = ["web"]
+description = "Build the single binary ./kvr"
+run = "go build -trimpath -ldflags='-s -w' -o kvr ./cmd/kvr"
+sources = ["go.mod", "go.sum", "cmd/**/*.go", "internal/**/*.go", "web/assets.go", "web/dist/**"]
+outputs = ["kvr"]
+
+[tasks.run]
+description = "Run the built ./kvr on the loopback default (127.0.0.1:8787)"
+depends = ["build"]
+run = "./kvr"
+
+[tasks.test]
+depends = ["web"]
+description = "go test ./... inside a throwaway XDG config/data root"
+run = """
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+env -u KVR_DB XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" go test ./...
+"""
+
+[tasks.lint]
+depends = ["web"]
+description = "Formatting, vet and static analysis over the whole module"
+run = """
+test -z "$(gofmt -l cmd internal web/assets.go)"
+go vet ./...
+golangci-lint run ./...
+"""
+
+[tasks.smoke]
+description = "End-to-end API smoke test: curl + jq against a throwaway ./kvr instance"
+depends = ["build"]
+run = "bash smoke.sh"
+
+[tasks.check]
+depends = ["lint", "test"]
