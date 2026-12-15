@@ -2,7 +2,7 @@
 
 KVR is a self-hosted flashcard app for spaced repetition. Build decks of pairs like **Iron → Fe**, study in either direction and track recall over time. Each account has private decks and stats. Optional AI tools give hints, summarize mistakes and generate cards.
 
-KVR runs as one executable with a browser interface and SQLite storage. **Upgrading?** [Back up your data](docs/storage.md) first. KVR migrates existing decks and history to the `admin` account on startup.
+KVR runs as one executable with a browser interface and SQLite storage.
 
 ## Install
 
@@ -43,6 +43,6 @@ The executable reads exported variables. Compose also reads `.env` beside `compo
 | `KVR_CONFIG_HOME` | Compose config directory | `/state/config` |
 | `KVR_DATA_HOME` | Compose data directory | `/state/data` |
 
-Native installs use `XDG_CONFIG_HOME` and `XDG_DATA_HOME`, defaulting to `~/.config` and `~/.local/share`. See [storage and upgrades](docs/storage.md) for file paths and backups.
+Native installs use `XDG_CONFIG_HOME` and `XDG_DATA_HOME`, defaulting to `~/.config` and `~/.local/share`. See [storage](docs/storage.md) for file paths and backups.
 
 [User guide](docs/guide.md) · [Development](docs/development.md) · [Architecture](ARCHITECTURE.md) · [Publishing](docs/releasing.md)
