@@ -1,166 +1,44 @@
 <script setup>
-import { computed, onMounted, provide, ref } from 'vue'
-import { useEventListener, useStorage } from '@vueuse/core'
-import { api } from './api'
-import Study from './Study.vue'
-import Cards from './Cards.vue'
-import Stats from './Stats.vue'
-import Settings from './Settings.vue'
-import DeckEditor from './DeckEditor.vue'
-import CardEditor from './CardEditor.vue'
+import { onMounted, ref } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { api, onUnauthorized } from './api'
+import Auth from './Auth.vue'
+import Library from './Library.vue'
 
-const tabs = { study: 'Study', cards: 'Cards', stats: 'Stats', settings: 'Settings' }
-const view = ref('study')
-const decks = ref([])
-const deckId = useStorage('kvr.deck', 1, undefined, { listenToStorageChanges: false })
-const deck = computed(() => decks.value.find(item => item.id === deckId.value))
-const deckEditor = ref(null)
-const cards = ref([])
-const deckCards = computed(() => cards.value.filter(card => card.deckId === deckId.value))
-const settings = ref(null)
-const editor = ref(null)
-const loadError = ref('')
-const messages = ref([])
-let nextMessage = 0
+const user = ref(null)
+const checking = ref(true)
+const error = ref('')
+const notice = ref('')
 
-function notify(text, kind = 'success') {
-  const id = ++nextMessage
-  messages.value.push({ id, text, kind })
-  setTimeout(() => dismiss(id), 4200)
-}
-function dismiss(id) {
-  messages.value = messages.value.filter(item => item.id !== id)
-}
-function report(error) {
-  notify(error.message || error, 'error')
+// Cookies are shared across tabs. Unmount the previous collection when
+// another tab changes accounts, including while requests are in flight.
+const channel = window.BroadcastChannel ? new BroadcastChannel('kvr-session') : null
+if (channel) useEventListener(channel, 'message', () => location.reload())
+
+function changeUser(current = null) {
+  user.value = current
+  notice.value = ''
+  channel?.postMessage('changed')
 }
 
-async function load() {
-  loadError.value = ''
-  // Stats must never block studying; the Stats tab surfaces its own errors.
-  loadStats().catch(() => {})
+onUnauthorized(() => {
+  user.value = null
+  notice.value = 'Your session expired. Sign in again to continue.'
+})
+
+async function bootstrap() {
+  checking.value = true
+  error.value = ''
   try {
-    const [list, config, deckList] = await Promise.all([api.cards(), api.settings(), api.decks()])
-    decks.value = deckList
-    if (!deck.value) deckId.value = deckList[0].id
-    cards.value = list
-    settings.value = config
-  } catch (error) {
-    loadError.value = error.message
+    user.value = await api.me()
+  } catch (err) {
+    if (err.status !== 401) error.value = err.message
+  } finally {
+    checking.value = false
   }
 }
 
-function saveDeck(saved) {
-  const index = decks.value.findIndex(item => item.id === saved.id)
-  if (index < 0) {
-    decks.value.push(saved)
-    deckId.value = saved.id
-    view.value = 'cards'
-    notify('Deck created')
-  } else {
-    decks.value[index] = saved
-    notify('Deck saved')
-  }
-}
-
-function openEditor(card = null) {
-  editor.value?.open(card)
-}
-function dueOrder(a, b) {
-  return a.due - b.due || a.id - b.id
-}
-function addGenerated(batch) {
-  cards.value = [...cards.value, ...batch].sort(dueOrder)
-  notify(batch.length === 1 ? '1 card added' : `${batch.length} cards added`)
-}
-function replaceCard(card) {
-  cards.value = [...cards.value.filter(c => c.id !== card.id), card]
-    .sort(dueOrder)
-  return card
-}
-async function save(id, input) {
-  const card = id == null ? await api.create(input) : await api.update(id, input)
-  if (card.deckId === deckId.value) {
-    notify(id == null ? 'Card added' : 'Changes saved')
-  } else {
-    const target = decks.value.find(item => item.id === card.deckId)
-    notify(`Card ${id == null ? 'added' : 'moved'} to ${target.title}`)
-  }
-  return replaceCard(card)
-}
-async function remove(id) {
-  await api.remove(id)
-  cards.value = cards.value.filter(card => card.id !== id)
-  notify('Card deleted')
-}
-async function savePath(path) {
-  settings.value = await api.savePath(path)
-  notify('Path saved. Restart KVR to switch databases.')
-}
-
-async function saveAI(options) {
-  settings.value = await api.saveAI(options)
-  notify('AI settings saved')
-}
-
-const history = ref([])
-// Always the latest unhandled write, and it settles after that write appends
-// its event, so awaiting it means every earlier append is already visible.
-let pending = Promise.resolve()
-
-function settle(write) {
-  pending = write.catch(() => {})
-  return write
-}
-function record(event) {
-  history.value.push(event)
-}
-// Scheduled reviews only return the card. The scheduler saves due as the review
-// time plus the interval in days, or ten minutes when Again clears it, so the
-// server's own timestamp is recovered exactly rather than guessed from the clock.
-function scheduledAt(card) {
-  return card.due - (card.interval * 86400 || 600)
-}
-async function loadStats() {
-  while (true) {
-    // A rating commits before its response reaches us, so a snapshot may already
-    // hold an event that local append would add again. Adopt it only while the
-    // same write is still pending, otherwise wait for it and refetch.
-    const seen = pending
-    await seen
-    if (pending !== seen) continue
-    const list = await api.stats()
-    if (pending !== seen) continue
-    const server = Array.isArray(list) ? list : []
-    history.value = server
-    return server
-  }
-}
-async function reviewCard(id, rating) {
-  const card = replaceCard(await api.review(id, rating))
-  record({ cardId: id, deckId: card.deckId, at: scheduledAt(card), rating })
-  return card
-}
-async function practiceCard(id, rating, mode) {
-  const event = await api.practice(id, rating, mode)
-  record(event)
-  return event
-}
-// The catch copy keeps rejections handled because only a waiting load reads it.
-const review = (id, rating) => settle(reviewCard(id, rating))
-const practice = (id, rating, mode) => settle(practiceCard(id, rating, mode))
-provide('history', computed(() => history.value.filter(event => event.deckId === deckId.value)))
-provide('practice', practice)
-function shortcut(event) {
-  if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
-  if (event.target.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return
-  if (event.key.toLowerCase() === 'n') {
-    event.preventDefault()
-    openEditor()
-  }
-}
-useEventListener(document, 'keydown', shortcut)
-onMounted(load)
+onMounted(bootstrap)
 </script>
 
 <template>
@@ -185,76 +63,17 @@ onMounted(load)
       <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
       <symbol id="i-sync" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
       <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></symbol>
     </defs>
   </svg>
 
-  <header class="topbar sticky top-0 z-20">
-    <div class="topbar-inner mx-auto flex h-14 max-w-[1060px] items-center gap-5 px-5">
-      <div class="flex items-center gap-2.5">
-        <svg class="size-7" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-          <defs>
-            <linearGradient id="logo-grad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#FFA45C"/>
-              <stop offset="1" stop-color="#FF8533"/>
-            </linearGradient>
-          </defs>
-          <rect x="8" y="5" width="17" height="22" rx="4" transform="rotate(-14 16 16)" fill="#FF8533" opacity="0.25"/>
-          <rect x="8" y="5" width="17" height="22" rx="4" transform="rotate(-7 16 16)" fill="#FF8533" opacity="0.5"/>
-          <rect x="8" y="5" width="17" height="22" rx="4" fill="url(#logo-grad)"/>
-          <path d="M12.5 12h8M12.5 16h5.5" stroke="#0B0E14" stroke-width="2" stroke-linecap="round"/>
-        </svg>
-        <span class="wordmark">KVR</span>
-      </div>
-      <nav class="tabs ml-2 flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none]" aria-label="Primary">
-        <button v-for="(label, name) in tabs" :key="name" type="button" class="tab flex items-center gap-2"
-                :data-view="name" :aria-current="view === name ? 'page' : null" @click="view = name">
-          <svg class="icon" aria-hidden="true"><use :href="'#i-' + name"/></svg><span>{{ label }}</span>
-        </button>
-      </nav>
-      <button type="button" aria-label="Add card" id="add-card-btn" class="btn btn-primary"
-              :disabled="!settings" @click="openEditor()">
-        <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add card</span>
-      </button>
-    </div>
-  </header>
-
-  <main v-if="settings" class="relative">
-    <div v-if="view !== 'settings'" class="mx-auto flex items-center gap-3 pt-5"
-         :class="view === 'study' ? 'max-w-[710px] px-3.5 sm:px-5' : 'max-w-[860px] px-5'">
-      <div class="control-field flex min-w-0 flex-1 items-center gap-2">
-        <label for="deck-select">Deck</label>
-        <select id="deck-select" v-model="deckId" class="min-w-0 max-w-full truncate" :title="deck.title">
-          <option v-for="item in decks" :key="item.id" :value="item.id">{{ item.title }}</option>
-        </select>
-      </div>
-      <button id="new-deck-btn" type="button" class="btn btn-ghost shrink-0" @keydown.space.stop @click="deckEditor.open()">
-        <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>New deck
-      </button>
-    </div>
-    <DeckEditor ref="deckEditor" @saved="saveDeck" />
-    <Study :key="`study-${deckId}`" :active="view === 'study'" :cards="deckCards" :ai-enabled="settings.ai?.enabled" :review="review"
-           @add="openEditor()" @browse="view = 'cards'" @error="report" />
-    <Cards :key="`cards-${deckId}`" :deck="deck" @edit-deck="deckEditor.open(deck)"
-           :active="view === 'cards'" :cards="deckCards" :ai-enabled="settings.ai?.enabled" :remove="remove"
-           @generated="addGenerated" @edit="openEditor" @add="openEditor()" @error="report" />
-    <Stats :key="`stats-${deckId}`" :deck-id="deckId"
-           :active="view === 'stats'" :cards="deckCards" :ai-enabled="settings.ai?.enabled" :load="loadStats" @error="report" />
-    <Settings v-if="view === 'settings'" :settings="settings" :save="savePath" :save-ai="saveAI" @error="report" />
-    <CardEditor ref="editor" :decks="decks" :deck-id="deckId" :save="save" />
+  <main v-if="checking || error" class="flex min-h-screen flex-col items-center justify-center gap-4" role="status">
+    <p>{{ error || 'Checking session…' }}</p>
+    <button v-if="error" class="btn btn-primary" @click="bootstrap">Retry</button>
   </main>
-  <main v-else class="state-panel relative flex flex-col items-center gap-3.5 text-center" role="status">
-    <p>{{ loadError || 'Loading cards…' }}</p>
-    <button v-if="loadError" class="btn btn-primary" @click="load">Retry</button>
-  </main>
-  <div id="toasts" class="fixed bottom-5 right-5 z-50 flex max-w-[min(380px,calc(100vw_-_40px))] flex-col gap-2.5"
-       role="status" aria-live="polite">
-    <div v-for="message in messages" :key="message.id" class="toast flex items-start gap-2.5"
-         :class="'toast-' + message.kind">
-      <svg class="icon" aria-hidden="true"><use :href="message.kind === 'error' ? '#i-alert' : '#i-check-circle'"/></svg>
-      <span class="toast-msg">{{ message.text }}</span>
-      <button type="button" class="icon-btn" aria-label="Dismiss notification" @click="dismiss(message.id)">
-        <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
-      </button>
-    </div>
-  </div>
+  <Auth v-else-if="!user" :notice="notice" @authenticated="changeUser" @clear-notice="notice = ''" />
+  <Library v-else :key="user.id" :user="user" @signed-out="changeUser()" />
 </template>

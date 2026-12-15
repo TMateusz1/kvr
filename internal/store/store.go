@@ -18,6 +18,17 @@ type Store struct {
 	now      func() int64
 }
 
+// Collection scopes deck, card, review, event and AI data access to one user.
+type Collection struct {
+	store  *Store
+	userID int64
+}
+
+// ForUser returns a data collection scoped to the given user ID.
+func (s *Store) ForUser(id int64) *Collection {
+	return &Collection{store: s, userID: id}
+}
+
 // Open resolves the database path from override (flag/env, empty when unset),
 // then the config file, creating missing parents and config along the way.
 func Open(override string) (*Store, error) {

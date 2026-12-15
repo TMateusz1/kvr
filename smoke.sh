@@ -4,6 +4,7 @@ set -euo pipefail
 root=$(mktemp -d)
 export XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data"
 unset KVR_DB
+export KVR_ADMIN_PASSWORD="lunar blossom quartz velvet"
 pid=""
 stop() {
   if [[ -n "$pid" ]]; then
@@ -24,6 +25,7 @@ start() {
     url=$(awk '/KVR at/ {print $NF}' "$root/log")
     if [[ -n "$url" ]] && curl -fs "$url/" > "$root/page"; then
       grep -q 'Key-Value Repeater' "$root/page"
+      api login -c "$root/cookies" -d "$(jq -nc '{username:"admin",password:env.KVR_ADMIN_PASSWORD}')" | jq -e .admin >/dev/null
       return
     fi
     sleep .05
@@ -32,7 +34,7 @@ start() {
   exit 1
 }
 api() {
-  curl -fsS -H 'Content-Type: application/json' "$url/api/$1" "${@:2}"
+  curl -fsS -b "$root/cookies" -H 'Content-Type: application/json' "$url/api/$1" "${@:2}"
 }
 
 start
@@ -88,7 +90,7 @@ if [[ ${KVR_BROWSER:-0} == 1 ]]; then
 fi
 star=$(api cards -d '{"term":"Star","translation":"Gwiazda"}' | jq -er .id)
 card_before=$(api cards | jq -cS --argjson id "$star" '.[] | select(.id == $id)')
-code=$(curl -sS -o "$root/practice.json" -w '%{http_code}' \
+code=$(curl -b "$root/cookies" -sS -o "$root/practice.json" -w '%{http_code}' \
   -H 'Content-Type: application/json' \
   "$url/api/cards/$star/practice" -d '{"rating":2,"practice":"weak"}')
 [[ $code == 200 ]]

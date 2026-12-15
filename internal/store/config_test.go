@@ -59,7 +59,7 @@ func TestOverrideBlocksSetPath(t *testing.T) {
 
 func TestSetPathSwitchesOnRestartWithoutCopy(t *testing.T) {
 	s := openTestStore(t)
-	if _, err := s.Create(study.Card{Term: "custom", Translation: "x"}); err != nil {
+	if _, err := s.ForUser(1).Create(study.Card{Term: "custom", Translation: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	active := s.Settings().DBPath
@@ -90,7 +90,7 @@ func TestSetPathSwitchesOnRestartWithoutCopy(t *testing.T) {
 	if got := s2.Settings().DBPath; got != next {
 		t.Errorf("after restart DBPath = %q, want %q", got, next)
 	}
-	cards, err := s2.List()
+	cards, err := s2.ForUser(1).List()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestSetPathRejectsInvalidPaths(t *testing.T) {
 
 func TestDatabasePragmasAndSettingsConcurrency(t *testing.T) {
 	s := openTestStore(t)
-	for name, want := range map[string]string{"journal_mode": "delete", "synchronous": "2", "busy_timeout": "5000", "user_version": "4"} {
+	for name, want := range map[string]string{"journal_mode": "delete", "synchronous": "2", "busy_timeout": "5000", "user_version": "5"} {
 		var got string
 		if err := s.db.QueryRow("PRAGMA " + name).Scan(&got); err != nil || got != want {
 			t.Fatalf("%s = %s, expected %s (%v)", name, got, want, err)

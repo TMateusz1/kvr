@@ -12,7 +12,7 @@ import (
 )
 
 func (s *server) listDecks(w http.ResponseWriter, _ *http.Request) {
-	decks, err := s.store.Decks()
+	decks, err := s.collection.Decks()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not list decks")
 		return
@@ -35,7 +35,7 @@ func (s *server) saveDeck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		deck, err := s.store.CreateDeck(in.Title, in.Description)
+		deck, err := s.collection.CreateDeck(in.Title, in.Description)
 		writeDeck(w, http.StatusCreated, deck, err)
 		return
 	}
@@ -44,7 +44,7 @@ func (s *server) saveDeck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid deck id")
 		return
 	}
-	deck, err := s.store.UpdateDeck(id, in.Title, in.Description)
+	deck, err := s.collection.UpdateDeck(id, in.Title, in.Description)
 	writeDeck(w, http.StatusOK, deck, err)
 }
 
@@ -65,10 +65,7 @@ func writeDeckError(w http.ResponseWriter, err error) {
 }
 
 func (s *server) loadDeck(w http.ResponseWriter, id int64) (study.Deck, bool) {
-	if id == 0 {
-		id = study.DefaultDeckID
-	}
-	deck, err := s.store.Deck(id)
+	deck, err := s.collection.Deck(id)
 	if err != nil {
 		writeDeckError(w, err)
 		return study.Deck{}, false

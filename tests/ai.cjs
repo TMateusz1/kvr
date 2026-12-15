@@ -30,7 +30,7 @@ module.exports = async function ai(browser, url) {
     await page.waitForSelector('#ai-save:enabled');
   };
   try {
-    await page.goto(url);
+    await require('./signin.cjs')(page, url);
     await page.waitForSelector('#flashcard');
     assert.equal(await page.locator('.ai-badge').count(), 0);
     await tab('settings');

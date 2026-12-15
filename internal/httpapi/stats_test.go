@@ -5,10 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
-	"kvr/internal/httpapi"
 	"kvr/internal/store"
 )
 
@@ -102,7 +100,7 @@ func TestStatsSurviveDeletionWithoutText(t *testing.T) {
 
 func TestStatsPersistAcrossRestart(t *testing.T) {
 	s := newTestStore(t)
-	h := httpapi.New(s, fstest.MapFS{})
+	h := asUser(t, s, 1)
 	c := createTestCard(t, h)
 	rec := do(t, h, http.MethodPost, "/api/cards/"+itoa(c.ID)+"/review", `{"rating":2}`)
 	requireStatus(t, rec, http.StatusOK)
@@ -114,7 +112,7 @@ func TestStatsPersistAcrossRestart(t *testing.T) {
 		t.Fatalf("reopen: %v", err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	h2 := httpapi.New(reopened, fstest.MapFS{})
+	h2 := asUser(t, reopened, 1)
 	rec = do(t, h2, http.MethodGet, "/api/stats", "")
 	requireStatus(t, rec, http.StatusOK)
 	var events []store.ReviewEvent

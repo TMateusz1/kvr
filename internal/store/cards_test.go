@@ -24,7 +24,7 @@ func openTestStore(t *testing.T) *Store {
 
 func TestSeedOnce(t *testing.T) {
 	s := openTestStore(t)
-	cards, err := s.List()
+	cards, err := s.ForUser(1).List()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestSeedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s2.Close() })
-	cards2, err := s2.List()
+	cards2, err := s2.ForUser(1).List()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestCreateUpdateDelete(t *testing.T) {
 	s := openTestStore(t)
 	s.now = func() int64 { return 1000 }
 
-	c, err := s.Create(study.Card{Term: "Apple", Translation: "Jabłko", Notes: "fruit"})
+	c, err := s.ForUser(1).Create(study.Card{Term: "Apple", Translation: "Jabłko", Notes: "fruit"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestCreateUpdateDelete(t *testing.T) {
 		t.Errorf("created card scheduling = %+v, want fresh", c)
 	}
 
-	upd, err := s.Update(c.ID, study.Card{
+	upd, err := s.ForUser(1).Update(c.ID, study.Card{
 		Term: "Pear", Translation: "Gruszka", Notes: "also fruit",
 		Due: 999, Interval: 9, Ease: 1.1, Reviews: 99,
 	})
@@ -88,16 +88,16 @@ func TestCreateUpdateDelete(t *testing.T) {
 		t.Errorf("Update touched scheduling: %+v", upd)
 	}
 
-	if err := s.Delete(c.ID); err != nil {
+	if err := s.ForUser(1).Delete(c.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Update(c.ID, study.Card{}); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := s.ForUser(1).Update(c.ID, study.Card{}); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("Update missing: %v, want sql.ErrNoRows", err)
 	}
-	if err := s.Delete(c.ID); !errors.Is(err, sql.ErrNoRows) {
+	if err := s.ForUser(1).Delete(c.ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("Delete missing: %v, want sql.ErrNoRows", err)
 	}
-	if _, err := s.Review(c.ID, study.RatingGood); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := s.ForUser(1).Review(c.ID, study.RatingGood); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("Review missing: %v, want sql.ErrNoRows", err)
 	}
 }
@@ -107,22 +107,22 @@ func TestListOrderedByDueThenID(t *testing.T) {
 	clock := int64(5000)
 	s.now = func() int64 { return clock }
 
-	a, err := s.Create(study.Card{Term: "a", Translation: "a"})
+	a, err := s.ForUser(1).Create(study.Card{Term: "a", Translation: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	clock = 4000
-	b, err := s.Create(study.Card{Term: "b", Translation: "b"})
+	b, err := s.ForUser(1).Create(study.Card{Term: "b", Translation: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	clock = 5000
-	c, err := s.Create(study.Card{Term: "c", Translation: "c"})
+	c, err := s.ForUser(1).Create(study.Card{Term: "c", Translation: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	cards, err := s.List()
+	cards, err := s.ForUser(1).List()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,19 +139,19 @@ func TestListOrderedByDueThenID(t *testing.T) {
 func TestReviewPersists(t *testing.T) {
 	s := openTestStore(t)
 	s.now = func() int64 { return 10_000 }
-	c, err := s.Create(study.Card{Term: "x", Translation: "y"})
+	c, err := s.ForUser(1).Create(study.Card{Term: "x", Translation: "y"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := s.Review(c.ID, study.RatingGood)
+	got, err := s.ForUser(1).Review(c.ID, study.RatingGood)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Interval != 3 || got.Due != 10_000+3*86400 || got.Reviews != 1 {
 		t.Errorf("review result = %+v, want interval 3, due %d, reviews 1", got, 10_000+3*86400)
 	}
-	cards, err := s.List()
+	cards, err := s.ForUser(1).List()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestReviewPersists(t *testing.T) {
 	}
 
 	s.now = func() int64 { return 20_000 }
-	got2, err := s.Review(c.ID, study.RatingAgain)
+	got2, err := s.ForUser(1).Review(c.ID, study.RatingAgain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestReviewPersists(t *testing.T) {
 	}
 
 	for _, rating := range []int{0, 5} {
-		if _, err := s.Review(c.ID, rating); err == nil {
+		if _, err := s.ForUser(1).Review(c.ID, rating); err == nil {
 			t.Errorf("rating %d: want error", rating)
 		}
 	}
@@ -183,11 +183,11 @@ func TestCreateBatchRollsBack(t *testing.T) {
 	BEGIN SELECT RAISE(ABORT, 'rejected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.CreateBatch(t.Context(), []study.Card{{Term: "first", Translation: "pierwszy"}, {Term: "second", Translation: "drugi"}})
+	_, err := s.ForUser(1).CreateBatch(t.Context(), []study.Card{{Term: "first", Translation: "pierwszy"}, {Term: "second", Translation: "drugi"}})
 	if err == nil {
 		t.Fatal("expected insertion failure")
 	}
-	cards, err := s.List()
+	cards, err := s.ForUser(1).List()
 	if err != nil || len(cards) != 8 {
 		t.Fatalf("expected only seed cards, got %d cards, err %v", len(cards), err)
 	}

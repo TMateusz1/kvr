@@ -32,11 +32,11 @@ func TestSwitchAndReturn(t *testing.T) {
 	if orig.DBPath != filepath.Join(root, "data", "kvr", "flashcards.db") || orig.ConfigPath != filepath.Join(root, "config", "kvr", "config.toml") {
 		t.Fatal(orig)
 	}
-	card, err := db.Create(study.Card{Term: "żółć", Translation: "bile"})
+	card, err := db.ForUser(1).Create(study.Card{Term: "żółć", Translation: "bile"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewed, err := db.Review(card.ID, 3)
+	reviewed, err := db.ForUser(1).Review(card.ID, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestSwitchAndReturn(t *testing.T) {
 	if db.Settings().DBPath != next {
 		t.Fatal(db.Settings())
 	}
-	cards, err := db.List()
+	cards, err := db.ForUser(1).List()
 	if err != nil || len(cards) != 8 {
 		t.Fatalf("new database: %v %v", cards, err)
 	}
@@ -70,7 +70,7 @@ func TestSwitchAndReturn(t *testing.T) {
 	if !db.Settings().Override || db.SetPath(next) == nil {
 		t.Fatal("override must lock settings")
 	}
-	cards, err = db.List()
+	cards, err = db.ForUser(1).List()
 	if err != nil {
 		t.Fatal(err)
 	}

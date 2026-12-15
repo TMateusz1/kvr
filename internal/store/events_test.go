@@ -9,7 +9,7 @@ import (
 
 func requireEvents(t *testing.T, s *Store, want []ReviewEvent) {
 	t.Helper()
-	events, err := s.Events()
+	events, err := s.ForUser(1).Events()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,16 +27,16 @@ func TestReviewRecordsEventAtReviewTime(t *testing.T) {
 	s := openTestStore(t)
 	clock := int64(1000)
 	s.now = func() int64 { return clock }
-	c, err := s.Create(study.Card{Term: "x", Translation: "y"})
+	c, err := s.ForUser(1).Create(study.Card{Term: "x", Translation: "y"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	clock = 2000
-	if _, err := s.Review(c.ID, study.RatingGood); err != nil {
+	if _, err := s.ForUser(1).Review(c.ID, study.RatingGood); err != nil {
 		t.Fatal(err)
 	}
 	clock = 3000
-	if _, err := s.Review(c.ID, study.RatingAgain); err != nil {
+	if _, err := s.ForUser(1).Review(c.ID, study.RatingAgain); err != nil {
 		t.Fatal(err)
 	}
 	requireEvents(t, s, []ReviewEvent{
@@ -49,22 +49,22 @@ func TestEventsChronologicalAcrossCards(t *testing.T) {
 	s := openTestStore(t)
 	clock := int64(900)
 	s.now = func() int64 { return clock }
-	a, err := s.Create(study.Card{Term: "a", Translation: "a"})
+	a, err := s.ForUser(1).Create(study.Card{Term: "a", Translation: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.Create(study.Card{Term: "b", Translation: "b"})
+	b, err := s.ForUser(1).Create(study.Card{Term: "b", Translation: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Review(b.ID, study.RatingHard); err != nil {
+	if _, err := s.ForUser(1).Review(b.ID, study.RatingHard); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Review(a.ID, study.RatingEasy); err != nil {
+	if _, err := s.ForUser(1).Review(a.ID, study.RatingEasy); err != nil {
 		t.Fatal(err)
 	}
 	clock = 700
-	if _, err := s.Review(a.ID, study.RatingAgain); err != nil {
+	if _, err := s.ForUser(1).Review(a.ID, study.RatingAgain); err != nil {
 		t.Fatal(err)
 	}
 	requireEvents(t, s, []ReviewEvent{
@@ -77,14 +77,14 @@ func TestEventsChronologicalAcrossCards(t *testing.T) {
 func TestEventsSurviveCardDeletionWithoutText(t *testing.T) {
 	s := openTestStore(t)
 	s.now = func() int64 { return 42 }
-	c, err := s.Create(study.Card{Term: "secret", Translation: "sekret"})
+	c, err := s.ForUser(1).Create(study.Card{Term: "secret", Translation: "sekret"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Review(c.ID, study.RatingEasy); err != nil {
+	if _, err := s.ForUser(1).Review(c.ID, study.RatingEasy); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete(c.ID); err != nil {
+	if err := s.ForUser(1).Delete(c.ID); err != nil {
 		t.Fatal(err)
 	}
 	requireEvents(t, s, []ReviewEvent{{DeckID: 1, CardID: c.ID, At: 42, Rating: study.RatingEasy}})
@@ -121,17 +121,17 @@ func TestEventsSurviveCardDeletionWithoutText(t *testing.T) {
 func TestEventsPersistAcrossReopen(t *testing.T) {
 	s := openTestStore(t)
 	s.now = func() int64 { return 100 }
-	c, err := s.Create(study.Card{Term: "x", Translation: "y"})
+	c, err := s.ForUser(1).Create(study.Card{Term: "x", Translation: "y"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Review(c.ID, study.RatingGood); err != nil {
+	if _, err := s.ForUser(1).Review(c.ID, study.RatingGood); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Practice(c.ID, study.RatingHard, "mistakes"); err != nil {
+	if _, err := s.ForUser(1).Practice(c.ID, study.RatingHard, "mistakes"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete(c.ID); err != nil {
+	if err := s.ForUser(1).Delete(c.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -143,10 +143,10 @@ func TestEventsPersistAcrossReopen(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s2.Close() })
 	var version int
-	if err := s2.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 4 {
-		t.Fatalf("user_version after reopen = %d (%v), want 4", version, err)
+	if err := s2.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 5 {
+		t.Fatalf("user_version after reopen = %d (%v), want 5", version, err)
 	}
-	cards, err := s2.List()
+	cards, err := s2.ForUser(1).List()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,20 +162,20 @@ func TestEventsPersistAcrossReopen(t *testing.T) {
 func TestFailedReviewRecordsNoEvent(t *testing.T) {
 	s := openTestStore(t)
 	s.now = func() int64 { return 100 }
-	c, err := s.Create(study.Card{Term: "x", Translation: "y"})
+	c, err := s.ForUser(1).Create(study.Card{Term: "x", Translation: "y"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, rating := range []int{0, 5} {
-		if _, err := s.Review(c.ID, rating); err == nil {
+		if _, err := s.ForUser(1).Review(c.ID, rating); err == nil {
 			t.Fatalf("rating %d: want error", rating)
 		}
 	}
-	if _, err := s.Review(999999, study.RatingGood); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ForUser(1).Review(999999, study.RatingGood); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing card: %v, want ErrNotFound", err)
 	}
 	requireEvents(t, s, nil)
-	cards, err := s.List()
+	cards, err := s.ForUser(1).List()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,17 +189,17 @@ func TestFailedReviewRecordsNoEvent(t *testing.T) {
 func TestReviewRollsBackWhenEventInsertFails(t *testing.T) {
 	s := openTestStore(t)
 	s.now = func() int64 { return 100 }
-	c, err := s.Create(study.Card{Term: "x", Translation: "y"})
+	c, err := s.ForUser(1).Create(study.Card{Term: "x", Translation: "y"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec("DROP TABLE review_events"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Review(c.ID, study.RatingGood); err == nil {
+	if _, err := s.ForUser(1).Review(c.ID, study.RatingGood); err == nil {
 		t.Fatal("Review succeeded without the events table, want error")
 	}
-	cards, err := s.List()
+	cards, err := s.ForUser(1).List()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,11 +217,11 @@ func TestReviewRollsBackWhenEventInsertFails(t *testing.T) {
 func TestPracticeRecordsEventWithoutScheduleChange(t *testing.T) {
 	s := openTestStore(t)
 	s.now = func() int64 { return 700 }
-	c, err := s.Create(study.Card{Term: "x", Translation: "y"})
+	c, err := s.ForUser(1).Create(study.Card{Term: "x", Translation: "y"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := s.Practice(c.ID, study.RatingHard, "weak")
+	e, err := s.ForUser(1).Practice(c.ID, study.RatingHard, "weak")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestPracticeRecordsEventWithoutScheduleChange(t *testing.T) {
 		t.Fatalf("practice event = %+v, want %+v", e, want)
 	}
 	requireEvents(t, s, []ReviewEvent{want})
-	cards, err := s.List()
+	cards, err := s.ForUser(1).List()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestPracticeRecordsEventWithoutScheduleChange(t *testing.T) {
 			t.Fatalf("practice changed the card: %+v, want %+v", stored, c)
 		}
 	}
-	if _, err := s.Review(c.ID, study.RatingGood); err != nil {
+	if _, err := s.ForUser(1).Review(c.ID, study.RatingGood); err != nil {
 		t.Fatal(err)
 	}
 	requireEvents(t, s, []ReviewEvent{want, {DeckID: 1, CardID: c.ID, At: 700, Rating: study.RatingGood}})
@@ -248,21 +248,21 @@ func TestPracticeRecordsEventWithoutScheduleChange(t *testing.T) {
 func TestPracticeValidation(t *testing.T) {
 	s := openTestStore(t)
 	s.now = func() int64 { return 100 }
-	c, err := s.Create(study.Card{Term: "x", Translation: "y"})
+	c, err := s.ForUser(1).Create(study.Card{Term: "x", Translation: "y"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, rating := range []int{0, 5} {
-		if _, err := s.Practice(c.ID, rating, "weak"); err == nil {
+		if _, err := s.ForUser(1).Practice(c.ID, rating, "weak"); err == nil {
 			t.Fatalf("rating %d: want error", rating)
 		}
 	}
 	for _, mode := range []string{"", "bogus", "Weak"} {
-		if _, err := s.Practice(c.ID, study.RatingGood, mode); err == nil {
+		if _, err := s.ForUser(1).Practice(c.ID, study.RatingGood, mode); err == nil {
 			t.Fatalf("mode %q: want error", mode)
 		}
 	}
-	if _, err := s.Practice(999999, study.RatingGood, "weak"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ForUser(1).Practice(999999, study.RatingGood, "weak"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing card: %v, want ErrNotFound", err)
 	}
 	requireEvents(t, s, nil)
@@ -271,19 +271,19 @@ func TestPracticeValidation(t *testing.T) {
 func TestFrequentMistakes(t *testing.T) {
 	s := openTestStore(t)
 	for _, id := range []int64{1, 2, 3} {
-		if _, err := s.Review(id, 1); err != nil {
+		if _, err := s.ForUser(1).Review(id, 1); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Delete(3); err != nil {
+	if err := s.ForUser(1).Delete(3); err != nil {
 		t.Fatal(err)
 	}
 	for _, rating := range []int{2, 4} {
-		if _, err := s.Practice(2, rating, "weak"); err != nil {
+		if _, err := s.ForUser(1).Practice(2, rating, "weak"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	words, err := s.FrequentMistakes(t.Context(), 1)
+	words, err := s.ForUser(1).FrequentMistakes(t.Context(), 1)
 	if err != nil || len(words) != 2 {
 		t.Fatalf("words %v err %v", words, err)
 	}

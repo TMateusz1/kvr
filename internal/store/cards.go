@@ -8,14 +8,14 @@ import (
 	"kvr/internal/study"
 )
 
-// ErrNotFound reports a card or deck ID that no longer exists.
+// ErrNotFound reports a card or deck ID that does not exist or is not owned by the user.
 var ErrNotFound = sql.ErrNoRows
 
 const cardColumns = `id, term, translation, notes, due, interval, ease, reviews`
 
-// List returns all cards ordered by due, then id.
-func (s *Store) List() ([]study.Card, error) {
-	rows, err := db.New(s.db).ListCards(context.Background())
+// List returns all cards owned by the user ordered by due, then id.
+func (c *Collection) List() ([]study.Card, error) {
+	rows, err := db.New(c.store.db).ListCards(context.Background(), c.userID)
 	if err != nil {
 		return nil, err
 	}
@@ -27,20 +27,25 @@ func (s *Store) List() ([]study.Card, error) {
 }
 
 // Create inserts a card with fresh scheduling state, ignoring any scheduling
-// fields set on c.
-func (s *Store) Create(c study.Card) (study.Card, error) {
-	return insertCard(context.Background(), db.New(s.db), c, s.now())
+// fields set on card. A zero DeckID defaults to the user's first owned deck.
+func (c *Collection) Create(card study.Card) (study.Card, error) {
+	return insertCard(context.Background(), db.New(c.store.db), c.userID, card, c.store.now())
 }
 
-func insertCard(ctx context.Context, q *db.Queries, c study.Card, due int64) (study.Card, error) {
-	if c.DeckID == 0 {
-		c.DeckID = study.DefaultDeckID
+func insertCard(ctx context.Context, q *db.Queries, ownerID int64, card study.Card, due int64) (study.Card, error) {
+	if card.DeckID == 0 {
+		deck, err := q.FirstDeck(ctx, ownerID)
+		if err != nil {
+			return study.Card{}, err
+		}
+		card.DeckID = deck.ID
 	}
 	r, err := q.CreateCard(ctx, db.CreateCardParams{
-		DeckID:      c.DeckID,
-		Term:        c.Term,
-		Translation: c.Translation,
-		Notes:       c.Notes,
+		OwnerID:     ownerID,
+		DeckID:      card.DeckID,
+		Term:        card.Term,
+		Translation: card.Translation,
+		Notes:       card.Notes,
 		Due:         due,
 		Ease:        study.DefaultEase,
 	})
@@ -50,12 +55,15 @@ func insertCard(ctx context.Context, q *db.Queries, c study.Card, due int64) (st
 	return cardFromDB(r), nil
 }
 
-func (s *Store) Update(id int64, c study.Card) (study.Card, error) {
-	r, err := db.New(s.db).UpdateCard(context.Background(), db.UpdateCardParams{
-		DeckID:      c.DeckID,
-		Term:        c.Term,
-		Translation: c.Translation,
-		Notes:       c.Notes,
+// Update edits an owned card's text and optional destination deck. Moving to a
+// missing or unowned deck fails with ErrNotFound.
+func (c *Collection) Update(id int64, card study.Card) (study.Card, error) {
+	r, err := db.New(c.store.db).UpdateCard(context.Background(), db.UpdateCardParams{
+		OwnerID:     c.userID,
+		DeckID:      card.DeckID,
+		Term:        card.Term,
+		Translation: card.Translation,
+		Notes:       card.Notes,
 		ID:          id,
 	})
 	if err != nil {
@@ -64,26 +72,29 @@ func (s *Store) Update(id int64, c study.Card) (study.Card, error) {
 	return cardFromDB(r), nil
 }
 
-func (s *Store) Delete(id int64) error {
-	_, err := db.New(s.db).DeleteCard(context.Background(), id)
+func (c *Collection) Delete(id int64) error {
+	_, err := db.New(c.store.db).DeleteCard(context.Background(), db.DeleteCardParams{
+		ID:      id,
+		OwnerID: c.userID,
+	})
 	return err
 }
 
-// Review reschedules a card and records a review event in one transaction
+// Review reschedules an owned card and records a review event in one transaction
 // for rating 1 (again) to 4 (easy).
-func (s *Store) Review(id int64, rating int) (study.Card, error) {
-	tx, err := s.db.Begin()
+func (c *Collection) Review(id int64, rating int) (study.Card, error) {
+	tx, err := c.store.db.Begin()
 	if err != nil {
 		return study.Card{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := db.New(tx)
 	ctx := context.Background()
-	r, err := q.GetCard(ctx, id)
+	r, err := q.GetCard(ctx, db.GetCardParams{ID: id, OwnerID: c.userID})
 	if err != nil {
 		return study.Card{}, err
 	}
-	now := s.now()
+	now := c.store.now()
 	next, err := study.Schedule(cardFromDB(r), rating, now)
 	if err != nil {
 		return study.Card{}, err
@@ -125,24 +136,25 @@ func cardFromDB(r db.Card) study.Card {
 	}
 }
 
-// Card returns a single card without changing its schedule.
-func (s *Store) Card(ctx context.Context, id int64) (study.Card, error) {
-	r, err := db.New(s.db).GetCard(ctx, id)
+// Card returns a single owned card without changing its schedule.
+func (c *Collection) Card(ctx context.Context, id int64) (study.Card, error) {
+	r, err := db.New(c.store.db).GetCard(ctx, db.GetCardParams{ID: id, OwnerID: c.userID})
 	return cardFromDB(r), err
 }
 
 // CreateBatch saves all cards together with the same initial due time.
-func (s *Store) CreateBatch(ctx context.Context, cards []study.Card) ([]study.Card, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+// Cards with a zero DeckID default to the user's first owned deck.
+func (c *Collection) CreateBatch(ctx context.Context, cards []study.Card) ([]study.Card, error) {
+	tx, err := c.store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := db.New(tx)
-	due := s.now()
+	due := c.store.now()
 	saved := make([]study.Card, len(cards))
-	for i, c := range cards {
-		saved[i], err = insertCard(ctx, q, c, due)
+	for i, card := range cards {
+		saved[i], err = insertCard(ctx, q, c.userID, card, due)
 		if err != nil {
 			return nil, err
 		}

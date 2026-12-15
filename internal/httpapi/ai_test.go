@@ -5,10 +5,8 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-	"testing/fstest"
 
 	"kvr/internal/config"
-	"kvr/internal/httpapi"
 )
 
 func TestAIRequestGates(t *testing.T) {
@@ -19,7 +17,7 @@ func TestAIRequestGates(t *testing.T) {
 	}))
 	defer provider.Close()
 	s := newTestStore(t)
-	h := httpapi.New(s, fstest.MapFS{})
+	h := asUser(t, s, 1)
 	cfg := config.AI{APIKey: "test-key", Model: "demo", BaseURL: provider.URL}
 	if err := s.SetAI(cfg); err != nil {
 		t.Fatal(err)

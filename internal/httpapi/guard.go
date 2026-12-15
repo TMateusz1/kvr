@@ -56,5 +56,9 @@ func isSameOriginWrite(r *http.Request) bool {
 	if origin == "" {
 		return true
 	}
-	return strings.EqualFold(origin, "http://"+r.Host)
+	scheme := "http://"
+	if r.TLS != nil {
+		scheme = "https://"
+	}
+	return strings.EqualFold(origin, scheme+r.Host)
 }

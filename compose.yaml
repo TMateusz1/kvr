@@ -7,6 +7,7 @@ services:
     environment:
       KVR_ADDR: "${KVR_ADDR:-0.0.0.0}"
       KVR_PORT: "${KVR_PORT:-8787}"
+      KVR_ADMIN_PASSWORD: "${KVR_ADMIN_PASSWORD:-}"
       KVR_DB: "${KVR_DB:-}"
       XDG_CONFIG_HOME: "${KVR_CONFIG_HOME:-/state/config}"
       XDG_DATA_HOME: "${KVR_DATA_HOME:-/state/data}"

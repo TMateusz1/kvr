@@ -1,17 +1,40 @@
-async function request(path, method = 'GET', body, signal) {
+let unauthorizedHandler = null
+
+export function onUnauthorized(handler) {
+  unauthorizedHandler = handler
+}
+
+async function request(path, method = 'GET', body, { signal, auth = true } = {}) {
   const response = await fetch('/api/' + path, {
     method,
     signal,
+    credentials: 'same-origin',
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (response.status === 204) return
-  const data = await response.json()
-  if (!response.ok) throw new Error(data.error || 'Request failed')
+  let data = null
+  try {
+    data = await response.json()
+  } catch {
+    data = null
+  }
+  if (!response.ok) {
+    if (response.status === 401 && auth) {
+      unauthorizedHandler?.()
+    }
+    const error = new Error(data?.error || (response.status === 401 ? 'Authentication required' : 'Request failed'))
+    error.status = response.status
+    throw error
+  }
   return data
 }
 
 export const api = {
+  me: () => request('me', 'GET', undefined, { auth: false }),
+  login: (username, password) => request('login', 'POST', { username, password }, { auth: false }),
+  register: (username, password) => request('register', 'POST', { username, password }, { auth: false }),
+  logout: () => request('logout', 'POST', undefined, { auth: false }),
   decks: () => request('decks'),
   createDeck: deck => request('decks', 'POST', deck),
   updateDeck: (id, deck) => request(`decks/${id}`, 'PUT', deck),
@@ -20,8 +43,8 @@ export const api = {
   settings: () => request('settings'),
   savePath: dbPath => request('settings', 'PUT', { dbPath }),
   saveAI: settings => request('settings/ai', 'PUT', settings),
-  hint: (cardId, reverse, signal) => request('ai/hint', 'POST', { cardId, reverse }, signal),
-  summary: (deckId, signal) => request('ai/summary', 'POST', { deckId }, signal),
+  hint: (cardId, reverse, signal) => request('ai/hint', 'POST', { cardId, reverse }, { signal }),
+  summary: (deckId, signal) => request('ai/summary', 'POST', { deckId }, { signal }),
   generate: (deckId, topic, count) => request('ai/generate', 'POST', { deckId, topic, count }),
   create: card => request('cards', 'POST', card),
   update: (id, card) => request(`cards/${id}`, 'PUT', card),

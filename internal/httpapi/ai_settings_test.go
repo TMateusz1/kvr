@@ -4,14 +4,11 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"testing/fstest"
-
-	"kvr/internal/httpapi"
 )
 
 func TestAISettings(t *testing.T) {
 	s := newTestStore(t)
-	h := httpapi.New(s, fstest.MapFS{})
+	h := asUser(t, s, 1)
 	const endpoint = "/api/settings/ai"
 	for _, body := range []string{
 		`{}`,

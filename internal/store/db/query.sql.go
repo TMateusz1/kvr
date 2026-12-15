@@ -9,9 +9,22 @@ import (
 	"context"
 )
 
+const adminInitialized = `-- name: AdminInitialized :one
+SELECT password_hash <> '' AS initialized FROM users WHERE id = 1 AND admin = 1
+`
+
+func (q *Queries) AdminInitialized(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, adminInitialized)
+	var initialized bool
+	err := row.Scan(&initialized)
+	return initialized, err
+}
+
 const createCard = `-- name: CreateCard :one
 INSERT INTO cards (term, translation, notes, due, interval, ease, reviews, deck_id)
-VALUES (?, ?, ?, ?, 0, ?, 0, ?)
+SELECT ?1, ?2, ?3, ?4, 0, ?5, 0, d.id
+FROM decks d
+WHERE d.id = ?6 AND d.owner_id = ?7
 RETURNING id, term, translation, notes, due, interval, ease, reviews, deck_id
 `
 
@@ -22,6 +35,7 @@ type CreateCardParams struct {
 	Due         int64
 	Ease        float64
 	DeckID      int64
+	OwnerID     int64
 }
 
 func (q *Queries) CreateCard(ctx context.Context, arg CreateCardParams) (Card, error) {
@@ -32,6 +46,7 @@ func (q *Queries) CreateCard(ctx context.Context, arg CreateCardParams) (Card, e
 		arg.Due,
 		arg.Ease,
 		arg.DeckID,
+		arg.OwnerID,
 	)
 	var i Card
 	err := row.Scan(
@@ -49,31 +64,99 @@ func (q *Queries) CreateCard(ctx context.Context, arg CreateCardParams) (Card, e
 }
 
 const createDeck = `-- name: CreateDeck :one
-INSERT INTO decks (title, description) VALUES (?, ?)
+INSERT INTO decks (title, description, owner_id) VALUES (?, ?, ?)
 RETURNING id, title, description
 `
 
 type CreateDeckParams struct {
 	Title       string
 	Description string
+	OwnerID     int64
 }
 
-func (q *Queries) CreateDeck(ctx context.Context, arg CreateDeckParams) (Deck, error) {
-	row := q.db.QueryRowContext(ctx, createDeck, arg.Title, arg.Description)
-	var i Deck
+type CreateDeckRow struct {
+	ID          int64
+	Title       string
+	Description string
+}
+
+func (q *Queries) CreateDeck(ctx context.Context, arg CreateDeckParams) (CreateDeckRow, error) {
+	row := q.db.QueryRowContext(ctx, createDeck, arg.Title, arg.Description, arg.OwnerID)
+	var i CreateDeckRow
 	err := row.Scan(&i.ID, &i.Title, &i.Description)
 	return i, err
 }
 
-const deleteCard = `-- name: DeleteCard :one
-DELETE FROM cards WHERE id = ? RETURNING id
+const createSession = `-- name: CreateSession :exec
+INSERT INTO sessions (token_hash, user_id, expires) VALUES (?, ?, ?)
 `
 
-func (q *Queries) DeleteCard(ctx context.Context, id int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, deleteCard, id)
-	var id_2 int64
-	err := row.Scan(&id_2)
-	return id_2, err
+type CreateSessionParams struct {
+	TokenHash []byte
+	UserID    int64
+	Expires   int64
+}
+
+func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
+	_, err := q.db.ExecContext(ctx, createSession, arg.TokenHash, arg.UserID, arg.Expires)
+	return err
+}
+
+const deleteCard = `-- name: DeleteCard :one
+DELETE FROM cards
+WHERE cards.id = ?
+  AND cards.deck_id IN (SELECT d.id FROM decks d WHERE d.owner_id = ?)
+RETURNING cards.id
+`
+
+type DeleteCardParams struct {
+	ID      int64
+	OwnerID int64
+}
+
+func (q *Queries) DeleteCard(ctx context.Context, arg DeleteCardParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, deleteCard, arg.ID, arg.OwnerID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deleteSession = `-- name: DeleteSession :exec
+DELETE FROM sessions WHERE token_hash = ?
+`
+
+func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
+	_, err := q.db.ExecContext(ctx, deleteSession, tokenHash)
+	return err
+}
+
+const expireSessions = `-- name: ExpireSessions :exec
+DELETE FROM sessions WHERE expires <= ?
+`
+
+func (q *Queries) ExpireSessions(ctx context.Context, expires int64) error {
+	_, err := q.db.ExecContext(ctx, expireSessions, expires)
+	return err
+}
+
+const firstDeck = `-- name: FirstDeck :one
+SELECT id, title, description FROM decks
+WHERE owner_id = ?
+ORDER BY id
+LIMIT 1
+`
+
+type FirstDeckRow struct {
+	ID          int64
+	Title       string
+	Description string
+}
+
+func (q *Queries) FirstDeck(ctx context.Context, ownerID int64) (FirstDeckRow, error) {
+	row := q.db.QueryRowContext(ctx, firstDeck, ownerID)
+	var i FirstDeckRow
+	err := row.Scan(&i.ID, &i.Title, &i.Description)
+	return i, err
 }
 
 const frequentMistakes = `-- name: FrequentMistakes :many
@@ -81,13 +164,20 @@ SELECT c.term, c.translation,
        COUNT(CASE WHEN e.rating = 1 THEN 1 END) AS again,
        COUNT(CASE WHEN e.rating = 2 THEN 1 END) AS hard,
        COUNT(*) AS reviews
-FROM cards c JOIN review_events e ON c.id = e.card_id
-WHERE c.deck_id = ? AND e.deck_id = c.deck_id
+FROM cards c
+JOIN decks d ON d.id = c.deck_id
+JOIN review_events e ON c.id = e.card_id
+WHERE c.deck_id = ? AND d.owner_id = ? AND e.deck_id = c.deck_id
 GROUP BY c.id
 HAVING again + hard > 0
 ORDER BY again + hard DESC, again DESC, c.id
 LIMIT 100
 `
+
+type FrequentMistakesParams struct {
+	DeckID  int64
+	OwnerID int64
+}
 
 type FrequentMistakesRow struct {
 	Term        string
@@ -97,8 +187,8 @@ type FrequentMistakesRow struct {
 	Reviews     int64
 }
 
-func (q *Queries) FrequentMistakes(ctx context.Context, deckID int64) ([]FrequentMistakesRow, error) {
-	rows, err := q.db.QueryContext(ctx, frequentMistakes, deckID)
+func (q *Queries) FrequentMistakes(ctx context.Context, arg FrequentMistakesParams) ([]FrequentMistakesRow, error) {
+	rows, err := q.db.QueryContext(ctx, frequentMistakes, arg.DeckID, arg.OwnerID)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +217,19 @@ func (q *Queries) FrequentMistakes(ctx context.Context, deckID int64) ([]Frequen
 }
 
 const getCard = `-- name: GetCard :one
-SELECT id, term, translation, notes, due, interval, ease, reviews, deck_id
-FROM cards
-WHERE id = ?
+SELECT c.id, c.term, c.translation, c.notes, c.due, c.interval, c.ease, c.reviews, c.deck_id
+FROM cards c
+JOIN decks d ON d.id = c.deck_id
+WHERE c.id = ? AND d.owner_id = ?
 `
 
-func (q *Queries) GetCard(ctx context.Context, id int64) (Card, error) {
-	row := q.db.QueryRowContext(ctx, getCard, id)
+type GetCardParams struct {
+	ID      int64
+	OwnerID int64
+}
+
+func (q *Queries) GetCard(ctx context.Context, arg GetCardParams) (Card, error) {
+	row := q.db.QueryRowContext(ctx, getCard, arg.ID, arg.OwnerID)
 	var i Card
 	err := row.Scan(
 		&i.ID,
@@ -150,20 +246,43 @@ func (q *Queries) GetCard(ctx context.Context, id int64) (Card, error) {
 }
 
 const getDeck = `-- name: GetDeck :one
-SELECT id, title, description FROM decks WHERE id = ?
+SELECT id, title, description FROM decks
+WHERE id = ? AND owner_id = ?
 `
 
-func (q *Queries) GetDeck(ctx context.Context, id int64) (Deck, error) {
-	row := q.db.QueryRowContext(ctx, getDeck, id)
-	var i Deck
+type GetDeckParams struct {
+	ID      int64
+	OwnerID int64
+}
+
+type GetDeckRow struct {
+	ID          int64
+	Title       string
+	Description string
+}
+
+func (q *Queries) GetDeck(ctx context.Context, arg GetDeckParams) (GetDeckRow, error) {
+	row := q.db.QueryRowContext(ctx, getDeck, arg.ID, arg.OwnerID)
+	var i GetDeckRow
 	err := row.Scan(&i.ID, &i.Title, &i.Description)
 	return i, err
 }
 
+const initializeAdmin = `-- name: InitializeAdmin :exec
+UPDATE users SET password_hash = ? WHERE id = 1 AND password_hash = ''
+`
+
+func (q *Queries) InitializeAdmin(ctx context.Context, passwordHash string) error {
+	_, err := q.db.ExecContext(ctx, initializeAdmin, passwordHash)
+	return err
+}
+
 const insertPracticeEvent = `-- name: InsertPracticeEvent :one
 INSERT INTO review_events (card_id, at, rating, practice, deck_id)
-SELECT cards.id, ?1, ?2, ?3, cards.deck_id
-FROM cards WHERE cards.id = ?4
+SELECT c.id, ?1, ?2, ?3, c.deck_id
+FROM cards c
+JOIN decks d ON d.id = c.deck_id
+WHERE c.id = ?4 AND d.owner_id = ?5
 RETURNING deck_id
 `
 
@@ -172,6 +291,7 @@ type InsertPracticeEventParams struct {
 	Rating   int64
 	Practice string
 	CardID   int64
+	OwnerID  int64
 }
 
 func (q *Queries) InsertPracticeEvent(ctx context.Context, arg InsertPracticeEventParams) (int64, error) {
@@ -180,6 +300,7 @@ func (q *Queries) InsertPracticeEvent(ctx context.Context, arg InsertPracticeEve
 		arg.Rating,
 		arg.Practice,
 		arg.CardID,
+		arg.OwnerID,
 	)
 	var deck_id int64
 	err := row.Scan(&deck_id)
@@ -208,13 +329,15 @@ func (q *Queries) InsertReviewEvent(ctx context.Context, arg InsertReviewEventPa
 }
 
 const listCards = `-- name: ListCards :many
-SELECT id, term, translation, notes, due, interval, ease, reviews, deck_id
-FROM cards
-ORDER BY due, id
+SELECT c.id, c.term, c.translation, c.notes, c.due, c.interval, c.ease, c.reviews, c.deck_id
+FROM cards c
+JOIN decks d ON d.id = c.deck_id
+WHERE d.owner_id = ?
+ORDER BY c.due, c.id
 `
 
-func (q *Queries) ListCards(ctx context.Context) ([]Card, error) {
-	rows, err := q.db.QueryContext(ctx, listCards)
+func (q *Queries) ListCards(ctx context.Context, ownerID int64) ([]Card, error) {
+	rows, err := q.db.QueryContext(ctx, listCards, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -247,18 +370,26 @@ func (q *Queries) ListCards(ctx context.Context) ([]Card, error) {
 }
 
 const listDecks = `-- name: ListDecks :many
-SELECT id, title, description FROM decks ORDER BY id
+SELECT id, title, description FROM decks
+WHERE owner_id = ?
+ORDER BY id
 `
 
-func (q *Queries) ListDecks(ctx context.Context) ([]Deck, error) {
-	rows, err := q.db.QueryContext(ctx, listDecks)
+type ListDecksRow struct {
+	ID          int64
+	Title       string
+	Description string
+}
+
+func (q *Queries) ListDecks(ctx context.Context, ownerID int64) ([]ListDecksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDecks, ownerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Deck
+	var items []ListDecksRow
 	for rows.Next() {
-		var i Deck
+		var i ListDecksRow
 		if err := rows.Scan(&i.ID, &i.Title, &i.Description); err != nil {
 			return nil, err
 		}
@@ -274,13 +405,15 @@ func (q *Queries) ListDecks(ctx context.Context) ([]Deck, error) {
 }
 
 const listReviewEvents = `-- name: ListReviewEvents :many
-SELECT id, card_id, at, rating, practice, deck_id
-FROM review_events
-ORDER BY at, id
+SELECT e.id, e.card_id, e.at, e.rating, e.practice, e.deck_id
+FROM review_events e
+JOIN decks d ON d.id = e.deck_id
+WHERE d.owner_id = ?
+ORDER BY e.at, e.id
 `
 
-func (q *Queries) ListReviewEvents(ctx context.Context) ([]ReviewEvent, error) {
-	rows, err := q.db.QueryContext(ctx, listReviewEvents)
+func (q *Queries) ListReviewEvents(ctx context.Context, ownerID int64) ([]ReviewEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listReviewEvents, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -309,11 +442,78 @@ func (q *Queries) ListReviewEvents(ctx context.Context) ([]ReviewEvent, error) {
 	return items, nil
 }
 
+const lookupUser = `-- name: LookupUser :one
+SELECT id, username, password_hash, admin FROM users WHERE username = ?
+`
+
+func (q *Queries) LookupUser(ctx context.Context, username string) (User, error) {
+	row := q.db.QueryRowContext(ctx, lookupUser, username)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.PasswordHash,
+		&i.Admin,
+	)
+	return i, err
+}
+
+const registerUser = `-- name: RegisterUser :one
+INSERT INTO users (username, password_hash, admin) VALUES (?, ?, 0)
+ON CONFLICT(username) DO NOTHING RETURNING id
+`
+
+type RegisterUserParams struct {
+	Username     string
+	PasswordHash string
+}
+
+func (q *Queries) RegisterUser(ctx context.Context, arg RegisterUserParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, registerUser, arg.Username, arg.PasswordHash)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const sessionUser = `-- name: SessionUser :one
+SELECT u.id, u.username, u.admin FROM users u JOIN sessions s ON u.id = s.user_id
+WHERE s.token_hash = ? AND s.expires > ?
+`
+
+type SessionUserParams struct {
+	TokenHash []byte
+	Expires   int64
+}
+
+type SessionUserRow struct {
+	ID       int64
+	Username string
+	Admin    int64
+}
+
+func (q *Queries) SessionUser(ctx context.Context, arg SessionUserParams) (SessionUserRow, error) {
+	row := q.db.QueryRowContext(ctx, sessionUser, arg.TokenHash, arg.Expires)
+	var i SessionUserRow
+	err := row.Scan(&i.ID, &i.Username, &i.Admin)
+	return i, err
+}
+
 const updateCard = `-- name: UpdateCard :one
-UPDATE cards SET term = ?1, translation = ?2, notes = ?3,
+UPDATE cards
+SET term = ?1,
+    translation = ?2,
+    notes = ?3,
     deck_id = COALESCE(NULLIF(CAST(?4 AS INTEGER), 0), deck_id)
-WHERE id = ?5
-RETURNING id, term, translation, notes, due, interval, ease, reviews, deck_id
+WHERE cards.id = ?5
+  AND cards.deck_id IN (SELECT d.id FROM decks d WHERE d.owner_id = ?6)
+  AND (
+      ?4 = 0
+      OR EXISTS (
+          SELECT 1 FROM decks d
+          WHERE d.id = ?4 AND d.owner_id = ?6
+      )
+  )
+RETURNING cards.id, cards.term, cards.translation, cards.notes, cards.due, cards.interval, cards.ease, cards.reviews, cards.deck_id
 `
 
 type UpdateCardParams struct {
@@ -322,6 +522,7 @@ type UpdateCardParams struct {
 	Notes       string
 	DeckID      int64
 	ID          int64
+	OwnerID     int64
 }
 
 func (q *Queries) UpdateCard(ctx context.Context, arg UpdateCardParams) (Card, error) {
@@ -331,6 +532,7 @@ func (q *Queries) UpdateCard(ctx context.Context, arg UpdateCardParams) (Card, e
 		arg.Notes,
 		arg.DeckID,
 		arg.ID,
+		arg.OwnerID,
 	)
 	var i Card
 	err := row.Scan(
@@ -372,7 +574,8 @@ func (q *Queries) UpdateCardSchedule(ctx context.Context, arg UpdateCardSchedule
 }
 
 const updateDeck = `-- name: UpdateDeck :one
-UPDATE decks SET title = ?, description = ? WHERE id = ?
+UPDATE decks SET title = ?, description = ?
+WHERE id = ? AND owner_id = ?
 RETURNING id, title, description
 `
 
@@ -380,11 +583,23 @@ type UpdateDeckParams struct {
 	Title       string
 	Description string
 	ID          int64
+	OwnerID     int64
 }
 
-func (q *Queries) UpdateDeck(ctx context.Context, arg UpdateDeckParams) (Deck, error) {
-	row := q.db.QueryRowContext(ctx, updateDeck, arg.Title, arg.Description, arg.ID)
-	var i Deck
+type UpdateDeckRow struct {
+	ID          int64
+	Title       string
+	Description string
+}
+
+func (q *Queries) UpdateDeck(ctx context.Context, arg UpdateDeckParams) (UpdateDeckRow, error) {
+	row := q.db.QueryRowContext(ctx, updateDeck,
+		arg.Title,
+		arg.Description,
+		arg.ID,
+		arg.OwnerID,
+	)
+	var i UpdateDeckRow
 	err := row.Scan(&i.ID, &i.Title, &i.Description)
 	return i, err
 }

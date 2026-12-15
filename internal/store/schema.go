@@ -54,6 +54,7 @@ func (s *Store) initSchema() error {
 			goose.NewGoMigration(2, &goose.GoFunc{RunTx: func(ctx context.Context, tx *sql.Tx) error {
 				return addDecks(ctx, tx, version == 0)
 			}}, nil),
+			goose.NewGoMigration(3, &goose.GoFunc{RunTx: addOwnership}, nil),
 		),
 	)
 	if err != nil {
@@ -126,6 +127,30 @@ func addDecks(ctx context.Context, tx *sql.Tx, fresh bool) error {
 		ALTER TABLE cards ALTER COLUMN deck_id SET NOT NULL;
 		ALTER TABLE review_events ALTER COLUMN deck_id SET NOT NULL;
 		PRAGMA user_version=4;
+	`)
+	return err
+}
+
+// addOwnership creates user accounts and sessions, reserves admin user 1, and
+// assigns all existing decks to user 1.
+func addOwnership(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `
+		CREATE TABLE users (
+			id            INTEGER PRIMARY KEY AUTOINCREMENT,
+			username      TEXT UNIQUE COLLATE NOCASE NOT NULL,
+			password_hash TEXT NOT NULL,
+			admin         INTEGER NOT NULL
+		);
+		INSERT INTO users (id, username, password_hash, admin) VALUES (1, 'admin', '', 1);
+		CREATE TABLE sessions (
+			token_hash BLOB PRIMARY KEY,
+			user_id    INTEGER NOT NULL REFERENCES users(id),
+			expires    INTEGER NOT NULL
+		);
+		ALTER TABLE decks ADD COLUMN owner_id INTEGER REFERENCES users(id);
+		UPDATE decks SET owner_id = 1;
+		ALTER TABLE decks ALTER COLUMN owner_id SET NOT NULL;
+		PRAGMA user_version=5;
 	`)
 	return err
 }

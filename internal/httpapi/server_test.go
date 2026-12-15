@@ -32,7 +32,7 @@ func newTestStore(t *testing.T) *store.Store {
 
 func newTestHandler(t *testing.T) http.Handler {
 	t.Helper()
-	return httpapi.New(newTestStore(t), fstest.MapFS{})
+	return asUser(t, newTestStore(t), 1)
 }
 
 func do(t *testing.T, h http.Handler, method, target, body string) *httptest.ResponseRecorder {
@@ -304,7 +304,7 @@ func TestGetSettings(t *testing.T) {
 
 func TestPutSettingsSwitchesOnRestart(t *testing.T) {
 	s := newTestStore(t)
-	h := httpapi.New(s, fstest.MapFS{})
+	h := asUser(t, s, 1)
 	next := filepath.Join(t.TempDir(), "next.db")
 	rec := do(t, h, http.MethodPut, "/api/settings", `{"dbPath":`+quote(next)+`}`)
 	requireStatus(t, rec, http.StatusOK)
@@ -346,7 +346,7 @@ func TestOverrideRejectsSettingsChange(t *testing.T) {
 		t.Fatalf("store.Open with override: %v", err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	h := httpapi.New(s, fstest.MapFS{})
+	h := asUser(t, s, 1)
 
 	rec := do(t, h, http.MethodGet, "/api/settings", "")
 	requireStatus(t, rec, http.StatusOK)
@@ -481,4 +481,20 @@ func itoa(n int64) string {
 func quote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+func asUser(t *testing.T, s *store.Store, id int64) http.Handler {
+	t.Helper()
+	token, err := s.NewSession(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return withCookie(httpapi.New(s, fstest.MapFS{}), &http.Cookie{Name: "kvr_session", Value: token})
+}
+
+func withCookie(h http.Handler, c *http.Cookie) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.AddCookie(c)
+		h.ServeHTTP(w, r)
+	})
 }

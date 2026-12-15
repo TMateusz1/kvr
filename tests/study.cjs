@@ -14,7 +14,7 @@ async function study(browser, url, moonId) {
   const ratings = page.locator('#rating-row');
   const term = page.locator('#card-term');
 
-  await page.goto(url);
+  await require('./signin.cjs')(page, url);
   await page.waitForSelector('#card-term:not(:empty)');
   assert.equal(await term.textContent(), 'Poland');
   await key('Space');
@@ -116,7 +116,7 @@ async function decks(browser, url) {
   const page = await browser.newPage({ viewport: { width: 375, height: 740 } });
   page.setDefaultTimeout(5000);
   const tab = name => page.click('[data-view="' + name + '"]');
-  await page.goto(url);
+  await require('./signin.cjs')(page, url);
   await tab('cards');
   await page.click('#new-deck-btn');
   await page.fill('#deck-title-input', 'Chemistry');
@@ -164,7 +164,7 @@ async function practice(browser, url) {
   const posted = path => page.waitForResponse(response =>
     response.request().method() === 'POST' && response.url().endsWith(path) && response.ok());
 
-  await page.goto(url);
+  await require('./signin.cjs')(page, url);
   await page.waitForSelector('#card-term:not(:empty)');
   await page.selectOption('#study-mode', 'reveal');
   await page.focus('#flashcard');
@@ -221,6 +221,7 @@ async function practice(browser, url) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   try {
+    await require('./accounts.cjs')(browser, process.argv[2]);
     await study(browser, process.argv[2], Number(process.argv[3]));
     await require('./ai.cjs')(browser, process.argv[2]);
     await practice(browser, process.argv[2]);

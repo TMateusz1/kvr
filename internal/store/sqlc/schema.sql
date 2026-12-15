@@ -1,8 +1,22 @@
--- Standalone v4 snapshot of internal/store/schema.go for sqlc analysis.
+-- Standalone v5 snapshot of internal/store/schema.go for sqlc analysis.
+CREATE TABLE users (
+	id            INTEGER PRIMARY KEY AUTOINCREMENT,
+	username      TEXT UNIQUE COLLATE NOCASE NOT NULL,
+	password_hash TEXT NOT NULL,
+	admin         INTEGER NOT NULL
+);
+
+CREATE TABLE sessions (
+	token_hash BLOB PRIMARY KEY,
+	user_id    INTEGER NOT NULL REFERENCES users(id),
+	expires    INTEGER NOT NULL
+);
+
 CREATE TABLE decks (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
 	title       TEXT NOT NULL,
-	description TEXT NOT NULL
+	description TEXT NOT NULL,
+	owner_id    INTEGER NOT NULL REFERENCES users(id)
 );
 
 CREATE TABLE cards (

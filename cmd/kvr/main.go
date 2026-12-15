@@ -38,7 +38,7 @@ func main() {
 
 func checkHealth(addr string) error {
 	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{}}
-	response, err := client.Get("http://" + addr + "/api/settings")
+	response, err := client.Get("http://" + addr + "/api/health")
 	if err != nil {
 		return err
 	}
@@ -64,6 +64,14 @@ func run(addr, path string) error {
 			log.Print(err)
 		}
 	}()
+	generated, err := db.BootstrapAdmin(os.Getenv("KVR_ADMIN_PASSWORD"))
+	if err != nil {
+		_ = listener.Close()
+		return fmt.Errorf("initializing admin (KVR_ADMIN_PASSWORD): %w", err)
+	}
+	if generated != "" {
+		log.Printf("Initial password for admin (save it now): %s", generated)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv := &http.Server{

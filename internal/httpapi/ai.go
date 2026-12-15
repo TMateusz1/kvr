@@ -31,7 +31,7 @@ func (s *server) hint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "provide a card ID")
 		return
 	}
-	card, err := s.store.Card(r.Context(), in.CardID)
+	card, err := s.collection.Card(r.Context(), in.CardID)
 	if err != nil {
 		writeStoreError(w, err, "could not load card")
 		return
@@ -56,7 +56,7 @@ func (s *server) summary(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	mistakes, err := s.store.FrequentMistakes(r.Context(), deck.ID)
+	mistakes, err := s.collection.FrequentMistakes(r.Context(), deck.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load ratings")
 		return
@@ -101,7 +101,7 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	saved, err := s.store.CreateBatch(r.Context(), cards)
+	saved, err := s.collection.CreateBatch(r.Context(), cards)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not save generated cards")
 		return

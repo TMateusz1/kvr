@@ -22,7 +22,7 @@ func validateDBPath(path string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec("PRAGMA user_version=4"); err != nil {
+	if _, err := tx.Exec("PRAGMA user_version=5"); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("%q is not writable: %w", path, err)
 	}
@@ -105,7 +105,7 @@ func prepare(db *sql.DB) error {
 		if err := checkNameAvailable(db, "review_events"); err != nil {
 			return err
 		}
-	case 2, 3, 4:
+	case 2, 3, 4, 5:
 		columns, eventColumns := cardColumns, reviewEventColumns
 		switch version {
 		case 2:
@@ -120,6 +120,22 @@ func prepare(db *sql.DB) error {
 			if err := db.QueryRow("SELECT id FROM decks WHERE id = 1").Scan(&id); err != nil {
 				return fmt.Errorf("missing default deck: %w", err)
 			}
+		case 5:
+			columns += ", deck_id"
+			eventColumns += ", deck_id"
+			if err := checkColumns(db, "id, title, description, owner_id", "decks"); err != nil {
+				return err
+			}
+			if err := checkColumns(db, "id, username, password_hash, admin", "users"); err != nil {
+				return err
+			}
+			if err := checkColumns(db, "token_hash, user_id, expires", "sessions"); err != nil {
+				return err
+			}
+			var id int64
+			if err := db.QueryRow("SELECT id FROM users WHERE id = 1").Scan(&id); err != nil {
+				return fmt.Errorf("missing admin user: %w", err)
+			}
 		}
 		if err := checkColumns(db, columns, "cards"); err != nil {
 			return err
@@ -132,6 +148,14 @@ func prepare(db *sql.DB) error {
 	}
 	if version > 0 && version < 4 {
 		if err := checkNameAvailable(db, "decks"); err != nil {
+			return err
+		}
+	}
+	if version > 0 && version < 5 {
+		if err := checkNameAvailable(db, "users"); err != nil {
+			return err
+		}
+		if err := checkNameAvailable(db, "sessions"); err != nil {
 			return err
 		}
 	}
@@ -155,7 +179,7 @@ func checkGoose(db *sql.DB, version int) error {
 		return err
 	}
 	if tracked == 0 {
-		if version == 4 {
+		if version >= 4 {
 			return fmt.Errorf("missing database migration history")
 		}
 		return nil
@@ -182,10 +206,10 @@ func checkGoose(db *sql.DB, version int) error {
 	if err := db.QueryRow("SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version").Scan(&recorded); err != nil {
 		return err
 	}
-	if recorded > 2 {
+	if recorded > 3 {
 		return fmt.Errorf("database was migrated by a newer KVR release")
 	}
-	if (recorded == 1 && version < 3) || (recorded == 2) != (version == 4) {
+	if (recorded == 1 && version < 3) || (recorded == 2) != (version == 4) || (recorded == 3) != (version == 5) {
 		return fmt.Errorf("database migration history does not match its schema")
 	}
 	return nil

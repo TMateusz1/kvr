@@ -8,7 +8,15 @@ KVR is a local key–value flashcard app with spaced repetition. Practice in eit
 
 Download and extract the [latest release](https://github.com/TMateusz1/kvr/releases/latest) for your platform, or [build from source](#build-and-check). Both give you a single `kvr` executable.
 
-Run `./kvr` and open http://127.0.0.1:8787 in your browser. Stop with Ctrl+C. The executable contains the whole UI and SQLite engine. No account or network service is required.
+Run `./kvr` and open http://127.0.0.1:8787 in your browser. Stop with Ctrl+C. The executable contains the whole UI and SQLite engine. Accounts live in the selected SQLite database.
+
+## Accounts
+
+On the first launch with each database, KVR creates **admin** and assigns it all existing decks, cards and review history. Set `KVR_ADMIN_PASSWORD` before starting or save the random password printed once in the startup log (`docker compose logs kvr` for Compose). Protect those logs. Changing the variable later has no effect on initialized accounts. Only admin can open Settings, select the database for the next launch or configure AI.
+
+Choose **Create account** for a separate account with an empty **My cards** deck. Usernames are unique ignoring case and use 3–32 ASCII letters, digits, underscores or hyphens. Use a strong password of 15–128 characters, such as a passphrase of several unrelated words. There is no email verification or password reset. Sessions last seven days or until sign-out.
+
+Registration is open to anyone who can reach KVR. Every account can use the same provider key when AI is enabled, which may incur charges. Keep access limited to trusted users.
 
 ## Decks
 
@@ -16,7 +24,7 @@ Choose **New deck** to start a collection. Give it a title and describe the rela
 
 Keep each card to one key and one short value, such as **Iron → Fe**. Put longer definitions and explanations in Notes. To move a card, edit it and choose a different deck. Its schedule follows it. Past ratings stay in the deck where you earned them.
 
-The deck selector controls Cards, Study, bonus practice and Stats. New databases start with **World capitals**. Existing collections appear under **My cards**.
+The deck selector controls Cards, Study, bonus practice and Stats. New databases start with **World capitals**. Collections from before deck support appear under **My cards**.
 
 ## Study
 
@@ -58,7 +66,7 @@ Every AI request includes the deck title and description. Leave private informat
 - **Stats → Summarize mistakes** sends up to 100 current pairs with the most Again and Hard ratings in this deck, plus their counts. It includes practice and all time periods. The model suggests what to revisit and a memory exercise.
 - **Cards → Generate cards** sends a count of 1–30 and an optional focus such as “transition metals”. The deck description tells the model which side is which and what language to use. KVR checks the batch before saving it, including an 80-character limit per side. Review new cards for accuracy and overlap with existing cards.
 
-KVR stores the key in plain text under `[ai]` in the local `config.toml`. Settings shows the file path. Turning AI off hides the tools and retains the key. To erase it, stop KVR and clear `api_key` with `enabled = false`. Protect config backups and keep KVR on a trusted device. Anyone with access to the app can use the configured provider.
+KVR stores the key in plain text under `[ai]` in the local `config.toml`. Settings shows the file path. Turning AI off hides the tools and retains the key. To erase it, stop KVR and clear `api_key` with `enabled = false`. Protect config backups and keep KVR on a trusted device.
 
 ## Build and check
 
@@ -94,6 +102,7 @@ Open http://127.0.0.1:8787. Copy [`.env.example`](.env.example) to `.env` next t
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
+| `KVR_ADMIN_PASSWORD` | Initial admin password for a new or upgraded database | Generated once in logs |
 | `KVR_ADDR` | Bind IP without a port | `127.0.0.1` locally, `0.0.0.0` inside Docker |
 | `KVR_PORT` | App port, 1 to 65535 | `8787` |
 | `KVR_DB` | Absolute SQLite filename. Locks path editing in Settings while set. | Path from config.toml |
@@ -110,9 +119,9 @@ KVR_HOST_PORT=9090
 KVR_DB=/state/data/vocabulary.db
 ```
 
-Keep the container listening on `0.0.0.0` for Docker port forwarding. Compose publishes only on the host's loopback interface. For a native run, use `KVR_PORT=9090 KVR_DB="$HOME/kvr.db" ./kvr`. Explicit `-addr IP:port` and `-db` flags override the environment. Avoid non-loopback native addresses on untrusted networks because KVR has no login.
+Keep the container listening on `0.0.0.0` for Docker port forwarding. Compose publishes only on the host's loopback interface. For a native run, use `KVR_PORT=9090 KVR_DB="$HOME/kvr.db" ./kvr`. Explicit `-addr IP:port` and `-db` flags override the environment. Avoid non-loopback native addresses on untrusted networks because the built-in server uses unencrypted HTTP.
 
-The image contains the Linux KVR executable. It runs as UID and GID 10001, with a read-only root filesystem in Compose. The built-in health check polls the settings endpoint. Compose restarts the service after engine restarts unless you explicitly stop it.
+The image contains the Linux KVR executable. It runs as UID and GID 10001, with a read-only root filesystem in Compose. The built-in health check polls `/api/health`. Compose restarts the service after engine restarts unless you explicitly stop it.
 
 Compose creates a separate named volume at `/state`. The default database is `/state/data/kvr/flashcards.db` and settings live at `/state/config/kvr/config.toml`. Settings paths refer to the container filesystem. Keep them under `/state` for persistence. The native database stays separate. Never run two instances against the same SQLite file.
 
@@ -130,7 +139,7 @@ docker compose up -d --build --wait
 
 Keep a copy outside the project. Verify that the backup includes the config and database. To restore, stop the service, preserve the current files, then copy your backup into the mounted volume with ownership 10001:10001 before starting it again. `docker compose down` retains the named volume. Adding `-v` deletes it.
 
-KVR has no authentication. Keep the port bound to localhost. The `-container` flag is for the isolated container network and listens on all IPv4 interfaces there. Avoid sharing its network with untrusted containers.
+KVR serves plain HTTP. Keep the port bound to localhost. The `-container` flag is for the isolated container network and listens on all IPv4 interfaces there. Avoid sharing its network with untrusted containers.
 
 ## Data
 
@@ -142,9 +151,9 @@ db_path = "/Users/me/Google Drive/KVR/flashcards.db"
 
 For temporary selection use `./kvr -db "/absolute/path/cards.db"` or KVR_DB. To change port use `./kvr -addr 127.0.0.1:9090`.
 
-KVR tracks its schema in SQLite user_version and version 4 is current. Every start applies pending migrations with Goose, each one transactional, before the server answers a request. Legacy databases from versions 1–3 upgrade in place and keep every card, review event and count. Version 3 marks which events came from bonus practice. Version 4 adds decks to cards and review events. The eight sample cards are written only into a brand-new database, so an upgraded collection never gains them. Older releases cannot read a newer schema. Back up before upgrading. Stop KVR and copy the closed database file to a safe place.
+KVR tracks its schema in SQLite user_version and version 5 is current. Every start applies pending migrations with Goose, each one transactional, before the server answers a request. Legacy databases from versions 1–4 upgrade in place and keep every card, review event and count. Version 3 marks which events came from bonus practice. Version 4 adds decks to cards and review events. Version 5 adds accounts, deck ownership and sessions. The eight sample cards are written only into a brand-new database, so an upgraded collection never gains them. Older releases cannot read a newer schema. Back up before upgrading. Stop KVR and copy the closed database file to a safe place.
 
-Prefer a local disk. For a synced folder, mark the file available offline and pause sync during use. Run one instance on one machine at a time. Close it and finish syncing before opening elsewhere. Keep separate backups. SQLite locking cannot coordinate independent cloud copies. Avoid streaming and network filesystems. Anyone with local access to the port can read and modify cards and select database paths.
+Prefer a local disk. For a synced folder, mark the file available offline and pause sync during use. Run one instance on one machine at a time. Close it and finish syncing before opening elsewhere. Keep separate backups. SQLite locking cannot coordinate independent cloud copies. Avoid streaming and network filesystems. Protect database backups as they contain all accounts, password hashes and study data.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for storage, scheduling and extension points.
 

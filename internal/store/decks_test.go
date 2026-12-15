@@ -9,19 +9,19 @@ import (
 
 func TestDeckPersistence(t *testing.T) {
 	s := openTestStore(t)
-	first, err := s.Deck(study.DefaultDeckID)
+	first, err := s.ForUser(1).Deck(study.DefaultDeckID)
 	if err != nil || first.Title != "World capitals" || first.Description == "" {
 		t.Fatalf("starter deck = %+v, %v", first, err)
 	}
-	second, err := s.CreateDeck("Music", "Notes")
+	second, err := s.ForUser(1).CreateDeck("Music", "Notes")
 	if err != nil || second.ID == first.ID {
 		t.Fatalf("new deck = %+v, %v", second, err)
 	}
 	second.Title, second.Description = "Intervals", "Names and semitones"
-	if updated, err := s.UpdateDeck(second.ID, second.Title, second.Description); err != nil || updated != second {
+	if updated, err := s.ForUser(1).UpdateDeck(second.ID, second.Title, second.Description); err != nil || updated != second {
 		t.Fatalf("updated deck = %+v, %v", updated, err)
 	}
-	if _, err := s.UpdateDeck(999, "Missing", ""); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ForUser(1).UpdateDeck(999, "Missing", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update missing deck = %v", err)
 	}
 	if err := s.Close(); err != nil {
@@ -32,7 +32,7 @@ func TestDeckPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	decks, err := reopened.Decks()
+	decks, err := reopened.ForUser(1).Decks()
 	if err != nil || len(decks) != 2 || decks[0] != first || decks[1] != second {
 		t.Fatalf("reopened decks = %+v, %v", decks, err)
 	}
@@ -41,35 +41,35 @@ func TestDeckPersistence(t *testing.T) {
 func TestDeckHistoryAcrossMoves(t *testing.T) {
 	s := openTestStore(t)
 	s.now = func() int64 { return 800 }
-	deck, err := s.CreateDeck("Europe", "")
+	deck, err := s.ForUser(1).CreateDeck("Europe", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.Review(1, study.RatingAgain)
+	c, err := s.ForUser(1).Review(1, study.RatingAgain)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.DeckID = deck.ID
-	if moved, err := s.Update(c.ID, c); err != nil || moved != c {
+	if moved, err := s.ForUser(1).Update(c.ID, c); err != nil || moved != c {
 		t.Fatalf("move = %+v, %v", moved, err)
 	}
-	if edited, err := s.Update(c.ID, study.Card{Term: c.Term, Translation: c.Translation}); err != nil || edited != c {
+	if edited, err := s.ForUser(1).Update(c.ID, study.Card{Term: c.Term, Translation: c.Translation}); err != nil || edited != c {
 		t.Fatalf("edit without deck = %+v, %v", edited, err)
 	}
-	if _, err := s.Practice(c.ID, study.RatingHard, "weak"); err != nil {
+	if _, err := s.ForUser(1).Practice(c.ID, study.RatingHard, "weak"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Review(c.ID, study.RatingGood); err != nil {
+	if _, err := s.ForUser(1).Review(c.ID, study.RatingGood); err != nil {
 		t.Fatal(err)
 	}
-	mistakes, err := s.FrequentMistakes(t.Context(), deck.ID)
+	mistakes, err := s.ForUser(1).FrequentMistakes(t.Context(), deck.ID)
 	if err != nil || len(mistakes) != 1 || mistakes[0].Again != 0 || mistakes[0].Hard != 1 || mistakes[0].Reviews != 2 {
 		t.Fatalf("destination mistakes = %+v, %v", mistakes, err)
 	}
-	if old, err := s.FrequentMistakes(t.Context(), study.DefaultDeckID); err != nil || len(old) != 0 {
+	if old, err := s.ForUser(1).FrequentMistakes(t.Context(), study.DefaultDeckID); err != nil || len(old) != 0 {
 		t.Fatalf("source mistakes = %+v, %v", old, err)
 	}
-	if err := s.Delete(c.ID); err != nil {
+	if err := s.ForUser(1).Delete(c.ID); err != nil {
 		t.Fatal(err)
 	}
 	requireEvents(t, s, []ReviewEvent{
@@ -81,10 +81,10 @@ func TestDeckHistoryAcrossMoves(t *testing.T) {
 
 func TestCardsRequireExistingDeck(t *testing.T) {
 	s := openTestStore(t)
-	if _, err := s.Create(study.Card{DeckID: 999, Term: "x", Translation: "y"}); err == nil {
+	if _, err := s.ForUser(1).Create(study.Card{DeckID: 999, Term: "x", Translation: "y"}); err == nil {
 		t.Fatal("created card in absent deck")
 	}
-	if _, err := s.Update(1, study.Card{DeckID: 999, Term: "x", Translation: "y"}); err == nil {
+	if _, err := s.ForUser(1).Update(1, study.Card{DeckID: 999, Term: "x", Translation: "y"}); err == nil {
 		t.Fatal("moved card to absent deck")
 	}
 }

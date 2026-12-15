@@ -7,6 +7,8 @@ require (
 	github.com/go-chi/chi/v5 v5.3.2
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/pressly/goose/v3 v3.30.2
+	github.com/wagslane/go-password-validator v0.3.0
+	golang.org/x/crypto v0.58.0
 	modernc.org/sqlite v1.62.0
 )
 

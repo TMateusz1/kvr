@@ -14,7 +14,9 @@ import (
 )
 
 type server struct {
-	store *store.Store
+	store      *store.Store
+	collection *store.Collection
+	user       store.User
 }
 
 // New mounts the JSON API and the embedded client on a host-checked router.
@@ -24,22 +26,28 @@ func New(s *store.Store, assets fs.FS) http.Handler {
 	r.Use(guardLocalHost)
 
 	r.Route("/api", func(api chi.Router) {
-		api.Get("/decks", srv.listDecks)
-		api.Post("/decks", srv.saveDeck)
-		api.Put("/decks/{id}", srv.saveDeck)
-		api.Get("/cards", srv.listCards)
-		api.Post("/cards", srv.createCard)
-		api.Put("/cards/{id}", srv.updateCard)
-		api.Delete("/cards/{id}", srv.deleteCard)
-		api.Post("/cards/{id}/review", srv.reviewCard)
-		api.Post("/cards/{id}/practice", srv.practiceCard)
-		api.Get("/stats", srv.stats)
-		api.Get("/settings", srv.getSettings)
-		api.Put("/settings", srv.updateSettings)
-		api.Put("/settings/ai", srv.updateAI)
-		api.Post("/ai/hint", srv.hint)
-		api.Post("/ai/summary", srv.summary)
-		api.Post("/ai/generate", srv.generate)
+		api.Get("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+		auth := newAuth(s)
+		api.Post("/login", auth.credentials(false))
+		api.Post("/register", auth.credentials(true))
+		api.Post("/logout", srv.logout)
+		api.Get("/me", srv.signedIn((*server).me))
+		api.Get("/decks", srv.signedIn((*server).listDecks))
+		api.Post("/decks", srv.signedIn((*server).saveDeck))
+		api.Put("/decks/{id}", srv.signedIn((*server).saveDeck))
+		api.Get("/cards", srv.signedIn((*server).listCards))
+		api.Post("/cards", srv.signedIn((*server).createCard))
+		api.Put("/cards/{id}", srv.signedIn((*server).updateCard))
+		api.Delete("/cards/{id}", srv.signedIn((*server).deleteCard))
+		api.Post("/cards/{id}/review", srv.signedIn((*server).reviewCard))
+		api.Post("/cards/{id}/practice", srv.signedIn((*server).practiceCard))
+		api.Get("/stats", srv.signedIn((*server).stats))
+		api.Get("/settings", srv.adminOnly((*server).getSettings))
+		api.Put("/settings", srv.adminOnly((*server).updateSettings))
+		api.Put("/settings/ai", srv.adminOnly((*server).updateAI))
+		api.Post("/ai/hint", srv.signedIn((*server).hint))
+		api.Post("/ai/summary", srv.signedIn((*server).summary))
+		api.Post("/ai/generate", srv.signedIn((*server).generate))
 		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "not found")
 		})
@@ -63,7 +71,7 @@ func New(s *store.Store, assets fs.FS) http.Handler {
 }
 
 func (s *server) stats(w http.ResponseWriter, _ *http.Request) {
-	events, err := s.store.Events()
+	events, err := s.collection.Events()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not list stats")
 		return

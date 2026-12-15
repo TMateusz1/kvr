@@ -35,7 +35,7 @@ func (in cardInput) card() study.Card {
 }
 
 func (s *server) listCards(w http.ResponseWriter, _ *http.Request) {
-	cards, err := s.store.List()
+	cards, err := s.collection.List()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not list cards")
 		return
@@ -48,7 +48,7 @@ func (s *server) createCard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c, err := s.store.Create(in.card())
+	c, err := s.collection.Create(in.card())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not create card")
 		return
@@ -65,7 +65,7 @@ func (s *server) updateCard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c, err := s.store.Update(id, in.card())
+	c, err := s.collection.Update(id, in.card())
 	if err != nil {
 		writeStoreError(w, err, "could not update card")
 		return
@@ -78,7 +78,7 @@ func (s *server) deleteCard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.store.Delete(id); err != nil {
+	if err := s.collection.Delete(id); err != nil {
 		writeStoreError(w, err, "could not delete card")
 		return
 	}
@@ -100,7 +100,7 @@ func (s *server) reviewCard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "rating must be between 1 and 4")
 		return
 	}
-	c, err := s.store.Review(id, in.Rating)
+	c, err := s.collection.Review(id, in.Rating)
 	if err != nil {
 		writeStoreError(w, err, "could not review card")
 		return
@@ -128,7 +128,7 @@ func (s *server) practiceCard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid practice mode")
 		return
 	}
-	e, err := s.store.Practice(id, in.Rating, in.Practice)
+	e, err := s.collection.Practice(id, in.Rating, in.Practice)
 	if err != nil {
 		writeStoreError(w, err, "could not record practice")
 		return

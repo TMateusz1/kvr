@@ -20,6 +20,7 @@ type Deck struct {
 	ID          int64
 	Title       string
 	Description string
+	OwnerID     int64
 }
 
 type ReviewEvent struct {
@@ -29,4 +30,17 @@ type ReviewEvent struct {
 	Rating   int64
 	Practice string
 	DeckID   int64
+}
+
+type Session struct {
+	TokenHash []byte
+	UserID    int64
+	Expires   int64
+}
+
+type User struct {
+	ID           int64
+	Username     string
+	PasswordHash string
+	Admin        int64
 }
