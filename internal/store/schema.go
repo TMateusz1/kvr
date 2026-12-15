@@ -63,5 +63,13 @@ func (s *Store) initSchema() error {
 			return err
 		}
 	}
+	if version < 3 {
+		if _, err := tx.Exec(`ALTER TABLE review_events ADD COLUMN practice TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version=3"); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }

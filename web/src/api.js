@@ -19,4 +19,5 @@ export const api = {
   update: (id, card) => request(`cards/${id}`, 'PUT', card),
   remove: id => request(`cards/${id}`, 'DELETE'),
   review: (id, rating) => request(`cards/${id}/review`, 'POST', { rating }),
+  practice: (id, rating, mode) => request(`cards/${id}/practice`, 'POST', { rating, practice: mode }),
 }

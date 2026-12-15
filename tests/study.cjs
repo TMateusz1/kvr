@@ -112,10 +112,76 @@ async function study(browser, url, moonId) {
   assert.deepEqual(errors, []);
 }
 
+async function practice(browser, url) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const key = value => page.keyboard.press(value);
+  const summary = page.locator('#study-summary');
+  const ratings = page.locator('#rating-row');
+  const posted = path => page.waitForResponse(response =>
+    response.request().method() === 'POST' && response.url().endsWith(path) && response.ok());
+
+  await page.goto(url);
+  await page.waitForSelector('#card-term:not(:empty)');
+  await page.selectOption('#study-mode', 'reveal');
+  await page.focus('#flashcard');
+  while (await summary.isHidden()) {
+    await key('Space');
+    await ratings.waitFor({ state: 'visible' });
+    const reviewed = posted('/review');
+    await key('3');
+    await reviewed;
+    await ratings.waitFor({ state: 'hidden' });
+  }
+
+  const before = await (await page.request.get(url + '/api/cards')).json();
+  await page.click('[data-practice="random"]');
+  await page.waitForSelector('#flashcard', { state: 'visible' });
+  await key('Space');
+  await ratings.waitFor({ state: 'visible' });
+  const practiced = posted('/practice');
+  await key('3');
+  const event = await (await practiced).json();
+  assert.equal(event.practice, 'random');
+  await page.click('#stop-practice');
+
+  await page.click('[data-practice="endless"]');
+  await page.waitForSelector('#flashcard', { state: 'visible' });
+  await page.click('#stop-practice');
+
+  const after = await (await page.request.get(url + '/api/cards')).json();
+  assert.deepEqual(after, before);
+  const events = await (await page.request.get(url + '/api/stats')).json();
+  const bonus = events.filter(entry => 'practice' in entry);
+  assert.equal(bonus.length, 1);
+  assert.deepEqual(bonus[0], event);
+
+  const stats = page.waitForResponse(response =>
+    response.request().method() === 'GET' && response.url().endsWith('/api/stats') && response.ok());
+  await page.click('[data-view="stats"]');
+  await stats;
+  await page.click('[data-source="practice"]');
+  await page.waitForFunction(() => document.querySelector('#stat-reviews')?.textContent === '1');
+  const word = page.locator('.word-table .word-stats');
+  await word.waitFor({ state: 'visible' });
+  await word.scrollIntoViewIfNeeded();
+  await word.focus();
+  const pop = page.locator('.word-stats-pop');
+  await pop.waitFor({ state: 'visible' });
+  assert.equal(await pop.locator('.ws-section').count(), 2);
+  assert.equal(await pop.locator('.ws-section').last().locator('.ws-pct').nth(2).textContent(), '100.00%');
+  await key('Escape');
+  await pop.waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   try {
     await study(browser, process.argv[2], Number(process.argv[3]));
+    await practice(browser, process.argv[2]);
     console.log('Study browser checks passed');
   } finally {
     await browser.close();

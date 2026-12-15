@@ -86,4 +86,36 @@ api stats | jq -e --argjson id "$id" '
 if [[ ${KVR_BROWSER:-0} == 1 ]]; then
   node tests/study.cjs "$url" "$id"
 fi
+star=$(api cards -d '{"term":"Star","translation":"Gwiazda"}' | jq -er .id)
+card_before=$(api cards | jq -cS --argjson id "$star" '.[] | select(.id == $id)')
+code=$(curl -sS -o "$root/practice.json" -w '%{http_code}' \
+  -H 'Content-Type: application/json' \
+  "$url/api/cards/$star/practice" -d '{"rating":2,"practice":"weak"}')
+[[ $code == 200 ]]
+jq -e --argjson id "$star" '
+  keys == ["at", "cardId", "practice", "rating"]
+  and .cardId == $id
+  and .rating == 2
+  and .practice == "weak"
+  and (.at | type == "number")
+  and (.at | floor) == .at
+' "$root/practice.json" >/dev/null
+api "cards/$star/practice" -d '{"rating":4,"practice":"all"}' | jq -e --argjson id "$star" '
+  .cardId == $id and .rating == 4 and .practice == "all"
+' >/dev/null
+card_after=$(api cards | jq -cS --argjson id "$star" '.[] | select(.id == $id)')
+[[ $card_before == "$card_after" ]]
+api stats | jq -e --argjson id "$star" --argjson moon "$id" '
+  [.[] | select(.cardId == $id)] as $bonus
+  | ($bonus | length) == 2
+  and [$bonus[].practice] == ["weak", "all"]
+  and all($bonus[]; keys == ["at", "cardId", "practice", "rating"])
+  and ([.[] | select(.cardId == $moon)] | length) == 2
+  and all(.[] | select(.cardId == $moon); has("practice") | not)
+' >/dev/null
+api "cards/$star" -X DELETE
+api cards | jq -e 'length == 8' >/dev/null
+api stats | jq -e --argjson id "$star" '
+  [.[] | select(.cardId == $id)] | length == 2
+' >/dev/null
 echo 'KVR smoke test passed'

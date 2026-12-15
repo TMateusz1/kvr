@@ -11,6 +11,16 @@ export const RATINGS = [
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+export const PRACTICE_MODES = [
+  { value: 'weak', label: 'Weak spots' },
+  { value: 'mistakes', label: 'Mistakes' },
+  { value: 'ahead', label: 'Ahead' },
+  { value: 'random', label: 'Random' },
+  { value: 'reverse', label: 'Reverse' },
+  { value: 'endless', label: 'Endless' },
+  { value: 'all', label: 'All cards' },
+];
+
 export function startOfDay(date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
@@ -114,6 +124,10 @@ export function percent(part, total) {
   return total ? Math.round((part / total) * 100) : 0;
 }
 
+export function percentPrecise(part, total) {
+  return total ? ((part / total) * 100).toFixed(2) : '0.00';
+}
+
 export function barHeight(count, max) {
   return max > 0 && count > 0 ? `${Math.max((count / max) * 100, 4)}%` : '0%';
 }
@@ -151,6 +165,64 @@ export function heatWeeks(start, today, counts) {
     cursor = addDays(cursor, 7);
   }
   return weeks;
+}
+
+export function dailySeries(start, today, counts) {
+  const series = [];
+  const last = startOfDay(today);
+  const lastKey = dayKey(last);
+  for (let date = startOfDay(start); date <= last; date = addDays(date, 1)) {
+    const key = dayKey(date);
+    series.push({ key, date, count: counts.get(key) || 0, today: key === lastKey });
+  }
+  return series;
+}
+
+export function practiceModeRows(events) {
+  const labels = new Map(PRACTICE_MODES.map((m) => [m.value, m.label]));
+  const tally = new Map();
+  let total = 0;
+  for (const e of events) {
+    if (!e.practice) continue;
+    tally.set(e.practice, (tally.get(e.practice) || 0) + 1);
+    total += 1;
+  }
+  return [...tally.entries()]
+    .map(([value, count]) => ({
+      value,
+      label: labels.get(value) || value,
+      count,
+      pct: percentPrecise(count, total),
+    }))
+    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+}
+
+export function wordRows(events, cards) {
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  const tally = new Map();
+  for (const e of events) {
+    let row = tally.get(e.cardId);
+    if (!row) {
+      row = { id: e.cardId, total: 0, ratings: { 1: 0, 2: 0, 3: 0, 4: 0 } };
+      tally.set(e.cardId, row);
+    }
+    row.total += 1;
+    if (e.rating >= 1 && e.rating <= 4) row.ratings[e.rating] += 1;
+  }
+  return [...tally.values()]
+    .map((r) => {
+      const card = byId.get(r.id);
+      const shares = {};
+      for (const rt of RATINGS) shares[rt.value] = percentPrecise(r.ratings[rt.value], r.total);
+      return {
+        ...r,
+        term: card ? card.term : `Deleted card #${r.id}`,
+        deleted: !card,
+        shares,
+        recall: percentPrecise(r.ratings[2] + r.ratings[3] + r.ratings[4], r.total),
+      };
+    })
+    .sort((a, b) => b.total - a.total || a.term.localeCompare(b.term) || a.id - b.id);
 }
 
 export function difficultCards(events, cards, limit = 5) {

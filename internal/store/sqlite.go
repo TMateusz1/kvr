@@ -22,7 +22,7 @@ func validateDBPath(path string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec("PRAGMA user_version=2"); err != nil {
+	if _, err := tx.Exec("PRAGMA user_version=3"); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("%q is not writable: %w", path, err)
 	}
@@ -99,11 +99,15 @@ func prepare(db *sql.DB) error {
 		if conflicts != 0 {
 			return fmt.Errorf("database already has an object named review_events")
 		}
-	case 2:
+	case 2, 3:
 		if err := checkColumns(db, cardColumns, "cards"); err != nil {
 			return err
 		}
-		if err := checkColumns(db, reviewEventColumns, "review_events"); err != nil {
+		eventColumns := reviewEventColumns
+		if version == 2 {
+			eventColumns = `id, card_id, at, rating`
+		}
+		if err := checkColumns(db, eventColumns, "review_events"); err != nil {
 			return err
 		}
 	default:

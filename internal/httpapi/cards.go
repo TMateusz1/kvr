@@ -3,9 +3,11 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
+	"kvr/internal/store"
 	"kvr/internal/study"
 )
 
@@ -103,6 +105,34 @@ func (s *server) reviewCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, c)
+}
+
+func (s *server) practiceCard(w http.ResponseWriter, r *http.Request) {
+	id, ok := cardID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Rating   int    `json:"rating"`
+		Practice string `json:"practice"`
+	}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	if in.Rating < study.RatingAgain || in.Rating > study.RatingEasy {
+		writeError(w, http.StatusBadRequest, "rating must be between 1 and 4")
+		return
+	}
+	if !slices.Contains(store.PracticeModes, in.Practice) {
+		writeError(w, http.StatusBadRequest, "invalid practice mode")
+		return
+	}
+	e, err := s.store.Practice(id, in.Rating, in.Practice)
+	if err != nil {
+		writeStoreError(w, err, "could not record practice")
+		return
+	}
+	writeJSON(w, http.StatusOK, e)
 }
 
 func decodeCardInput(w http.ResponseWriter, r *http.Request) (cardInput, bool) {

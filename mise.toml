@@ -48,10 +48,10 @@ run = "./kvr"
 
 [tasks.test]
 depends = ["web"]
-description = "go test ./... inside a throwaway XDG config/data root"
+description = "JS unit tests and go test ./... inside a throwaway XDG config/data root"
 run = """
 set -e
-node --test tests/stats.mjs
+node --test tests/stats.mjs tests/practice.mjs
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 env -u KVR_DB XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" go test ./...

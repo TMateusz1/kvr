@@ -28,6 +28,7 @@ func New(s *store.Store, assets fs.FS) http.Handler {
 		api.Put("/cards/{id}", srv.updateCard)
 		api.Delete("/cards/{id}", srv.deleteCard)
 		api.Post("/cards/{id}/review", srv.reviewCard)
+		api.Post("/cards/{id}/practice", srv.practiceCard)
 		api.Get("/stats", srv.stats)
 		api.Get("/settings", srv.getSettings)
 		api.Put("/settings", srv.updateSettings)

@@ -902,9 +902,23 @@ main { position: relative; }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 .stats-toolbar .icon-btn { flex: none; }
+
+.stats-source-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.source-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--faint);
+  line-height: 1.4;
+}
 
 .period-picker {
   display: inline-flex;
@@ -943,6 +957,20 @@ main { position: relative; }
 }
 .stats-grid > * { min-width: 0; }
 
+.title-tag {
+  margin-left: auto;
+  padding: 3px 9px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--orange);
+  background: var(--orange-dim);
+  border: 1px solid rgba(255, 133, 51, 0.25);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -967,13 +995,49 @@ main { position: relative; }
 }
 .stat-hint { font-size: 0.72rem; color: var(--faint); }
 
+.kpi-grid .stat-cell {
+  padding: 16px;
+  border-color: var(--line-strong);
+  background: linear-gradient(165deg, var(--slate-2), var(--obsidian));
+}
+.kpi-grid .stat-value {
+  font-size: clamp(1.15rem, 5.5vw, 2.1rem);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+#stat-reviews { color: var(--orange-soft); }
+
+.sub-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.sub-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  background: var(--obsidian);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.sub-value { font-size: 1.05rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.sub-name {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
 .heatmap { overflow-x: auto; padding-bottom: 4px; }
 /* Months and cells share track sizing and the same 34px offset so labels
    stay aligned whether columns flex wide or overflow into the scroll. */
 .heat-months {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(12px, 40px);
+  grid-auto-columns: minmax(12px, 1fr);
   gap: 3px;
   margin: 0 0 4px 34px;
 }
@@ -996,7 +1060,7 @@ main { position: relative; }
   display: grid;
   grid-template-rows: repeat(7, auto);
   grid-auto-flow: column;
-  grid-auto-columns: minmax(12px, 40px);
+  grid-auto-columns: minmax(12px, 1fr);
   gap: 3px;
 }
 .heat-cell {
@@ -1057,7 +1121,7 @@ main { position: relative; }
 .fill-easy { background: var(--green); }
 .fill-maturity { background: linear-gradient(90deg, var(--orange), var(--orange-soft)); }
 .bar-num { width: 40px; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
-.bar-pct { width: 42px; text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; }
+.bar-pct { width: 56px; flex: none; text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; }
 
 .habits-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
 .mini-chart {
@@ -1116,6 +1180,9 @@ main { position: relative; }
 .bar-today .bar-label { color: var(--orange); font-weight: 700; }
 .bar-today .bar-track-v { border-color: rgba(255, 133, 51, 0.35); }
 
+.trend-chart .bar-track-v { height: 130px; max-width: 44px; }
+.trend-short .bar-track-v { max-width: 72px; }
+
 .stat-list {
   list-style: none;
   margin: 0;
@@ -1149,6 +1216,119 @@ main { position: relative; }
   border-color: rgba(255, 92, 92, 0.3);
 }
 .chart-empty { margin: 0; font-size: 0.85rem; color: var(--faint); line-height: 1.5; }
+
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 10px;
+}
+.mode-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  background: var(--obsidian);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.mode-value { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mode-name {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.mode-pct { font-size: 0.7rem; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+.words-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.words-search { flex: 1; min-width: 0; height: 38px; }
+.words-count {
+  font-size: 0.8rem;
+  color: var(--faint);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* The table scrolls inside its panel so narrow phones never widen the page. */
+.word-table-wrap { overflow-x: auto; min-width: 0; }
+.word-table {
+  width: 100%;
+  min-width: 600px;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.word-table th, .word-table td { padding: 8px 10px; }
+.word-table thead th {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  border-bottom: 1px solid var(--line-strong);
+}
+.word-table tbody tr + tr td { border-top: 1px solid var(--line); }
+.word-table tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
+.word-table .word-col { text-align: left; max-width: 260px; }
+.word-table .word-col .stat-list-term { display: block; max-width: 240px; }
+.num-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cell-count { display: block; font-weight: 650; }
+.cell-pct { display: block; font-size: 0.66rem; color: var(--faint); }
+.words-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 12px;
+}
+.pager-info { font-size: 0.78rem; color: var(--faint); font-variant-numeric: tabular-nums; }
+.icon-flip { transform: scaleX(-1); }
+
+.stats-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+.stats-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+}
+.stats-section h2 .icon { color: var(--orange); }
+.stats-section p { margin: 0; font-size: 0.8rem; color: var(--faint); line-height: 1.5; }
+
+.top-pills {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.top-pills li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px 12px;
+  background: var(--obsidian);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.86rem;
+}
+.top-pills .stat-list-term { max-width: 240px; }
 
 .deck-facts { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 16px 0 0; }
 .deck-facts div { display: flex; flex-direction: column; gap: 2px; }
@@ -1195,8 +1375,14 @@ main { position: relative; }
   .stats-toolbar { flex-wrap: nowrap; gap: 8px; }
   .period-btn { padding: 6px 10px; }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sub-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .habits-grid { grid-template-columns: minmax(0, 1fr); }
   .heat-months, .heat-grid { grid-auto-columns: minmax(12px, 26px); }
+  .trend-chart { gap: 2px; }
+  .trend-chart .bar-track-v { height: 100px; }
+  /* 30 daily columns are too narrow for printed counts on phones; titles and
+     aria-labels keep the numbers available. */
+  .trend-chart:not(.trend-short) .bar-value { visibility: hidden; }
 
   .study-column { padding: 20px 14px 32px; gap: 16px; }
   .study-controls { gap: 10px; }
@@ -1215,10 +1401,83 @@ main { position: relative; }
   .card-actions { margin-left: auto; }
   .cards-toolbar { flex-direction: column; align-items: stretch; gap: 8px; }
   .search-box kbd { display: none; }
+
+  /* Word breakdown: each row becomes a two-line grid so all seven columns fit
+     the viewport instead of hiding behind a horizontal scroll. The thead is
+     clipped rather than removed so header association survives. */
+  .word-table { min-width: 0; table-layout: fixed; }
+  .word-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .word-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: 4px;
+    row-gap: 7px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .word-table tbody tr:first-child { padding-top: 2px; border-top: 0; }
+  .word-table tbody tr:last-child { padding-bottom: 2px; }
+  .word-table tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
+  .word-table tbody tr + tr td,
+  .word-table tbody tr:hover td { border-top: 0; background: none; }
+  .word-table tbody td { padding: 0; min-width: 0; }
+  .word-table tbody .word-col {
+    grid-column: 1 / span 6;
+    grid-row: 1;
+    align-self: center;
+    max-width: none;
+    text-align: left;
+  }
+  .word-table tbody .word-col .stat-list-term { max-width: 100%; }
+  .word-table tbody td:nth-child(2) { grid-column: 7 / span 3; grid-row: 1; }
+  .word-table tbody td:nth-child(7) { grid-column: 10 / span 3; grid-row: 1; }
+  .word-table tbody td:nth-child(3),
+  .word-table tbody td:nth-child(4),
+  .word-table tbody td:nth-child(5),
+  .word-table tbody td:nth-child(6) { grid-row: 2; text-align: center; }
+  .word-table tbody td:nth-child(3) { grid-column: 1 / span 3; }
+  .word-table tbody td:nth-child(4) { grid-column: 4 / span 3; }
+  .word-table tbody td:nth-child(5) { grid-column: 7 / span 3; }
+  .word-table tbody td:nth-child(6) { grid-column: 10 / span 3; }
+  /* The label replaces the hidden header visually and is part of the cell's
+     name from content, so the reading order stays “Again 3 27.33%”. */
+  .word-table tbody td::before {
+    display: block;
+    margin-bottom: 2px;
+    font-size: 0.55rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .word-table tbody td:nth-child(2)::before { content: "Reviews"; }
+  .word-table tbody td:nth-child(3)::before { content: "Again"; color: var(--danger); }
+  .word-table tbody td:nth-child(4)::before { content: "Hard"; color: var(--orange-soft); }
+  .word-table tbody td:nth-child(5)::before { content: "Good"; color: var(--blue); }
+  .word-table tbody td:nth-child(6)::before { content: "Easy"; color: var(--green); }
+  .word-table tbody td:nth-child(7)::before { content: "Recall"; }
+  .word-table tbody .cell-count { font-size: 0.8rem; }
+  .word-table tbody .cell-pct { font-size: 0.62rem; }
 }
 
 @media (max-width: 400px) {
   .period-btn { padding: 6px 7px; font-size: 0.78rem; }
+  /* Keeps the widest possible values (“100.00%”) inside a three-column slot on
+     a 320px phone, where the panel leaves ~230px for the table. */
+  .word-table tbody tr { column-gap: 2px; }
+  .word-table tbody td::before { font-size: 0.5rem; }
+  .word-table tbody .cell-count { font-size: 0.76rem; }
+  .word-table tbody .cell-pct { font-size: 0.58rem; }
 }
 
 @media (max-width: 360px) {

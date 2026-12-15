@@ -1,6 +1,9 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { fmtDue, now } from './time.js';
+import { practicePool, endlessPick } from './practice.js';
+import WordStats from './WordStats.vue';
+import PracticeMenu from './PracticeMenu.vue';
 
 const props = defineProps({
   cards: { type: Array, required: true },
@@ -9,6 +12,9 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['add', 'browse', 'error']);
+
+const history = inject('history', () => ref([]), true);
+const practiceFn = inject('practice');
 
 const PREFS_KEY = 'kvr.study-prefs';
 const direction = ref('en-pl');
@@ -37,37 +43,90 @@ const answerInput = ref(null);
 
 const normalizeAnswer = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 const isWrite = computed(() => mode.value === 'write');
-const promptOf = (c) => (direction.value === 'en-pl' ? c.term : c.translation);
-const answerOf = (c) => (direction.value === 'en-pl' ? c.translation : c.term);
+// Reverse practice flips the shown direction without touching saved preferences.
+const effectiveDirection = computed(() => {
+  if (session.value && session.value.mode === 'reverse') {
+    return direction.value === 'en-pl' ? 'pl-en' : 'en-pl';
+  }
+  return direction.value;
+});
+const promptOf = (c) => (effectiveDirection.value === 'en-pl' ? c.term : c.translation);
+const answerOf = (c) => (effectiveDirection.value === 'en-pl' ? c.translation : c.term);
 
 const currentCard = computed(() => {
   const s = session.value;
-  if (!s || s.pos >= s.ids.length) return null;
+  if (!s) return null;
+  if (s.mode === 'endless') return props.cards.find((c) => c.id === s.currentId) || null;
+  if (s.pos >= s.ids.length) return null;
   return props.cards.find((c) => c.id === s.ids[s.pos]) || null;
 });
 
 const prompt = computed(() => (currentCard.value ? promptOf(currentCard.value) : ''));
 const answer = computed(() => (currentCard.value ? answerOf(currentCard.value) : ''));
 const notesText = computed(() => (currentCard.value && currentCard.value.notes) || '');
-const promptLang = computed(() => direction.value.slice(0, 2));
-const answerLang = computed(() => direction.value.slice(3));
-const frontLang = computed(() => (direction.value === 'en-pl' ? 'English' : 'Polish'));
-const backLang = computed(() => (direction.value === 'en-pl' ? 'Polish' : 'English'));
-const placeholder = computed(() => (direction.value === 'en-pl' ? 'Type in Polish…' : 'Type in English…'));
+const promptLang = computed(() => effectiveDirection.value.slice(0, 2));
+const answerLang = computed(() => effectiveDirection.value.slice(3));
+const frontLang = computed(() => (effectiveDirection.value === 'en-pl' ? 'English' : 'Polish'));
+const backLang = computed(() => (effectiveDirection.value === 'en-pl' ? 'Polish' : 'English'));
+const placeholder = computed(() => (effectiveDirection.value === 'en-pl' ? 'Type in Polish…' : 'Type in English…'));
 const flipLabel = computed(() => (flipped.value ? 'Show term' : 'Show answer'));
 const cardAriaLabel = computed(() => (flipped.value ? `${answer.value} ${notesText.value}` : prompt.value));
 
-const showSummary = computed(() => !currentCard.value && session.value && session.value.ids.length > 0);
+// Endless practice never fills ids, so its ratings count is the only proof a session ran.
+const showSummary = computed(() => {
+  const s = session.value;
+  return !currentCard.value && !!s && (s.ids.length > 0 || s.pos > 0);
+});
 const showEmpty = computed(() => !currentCard.value && !showSummary.value);
 
-const progressLabel = computed(() => (session.value && session.value.mode === 'all' ? 'Practice session' : 'Study session'));
+const isPractice = computed(() => !!session.value && session.value.mode !== 'due');
+const isEndless = computed(() => !!session.value && session.value.mode === 'endless');
+
+// Ticks while the tab is active so idle panels notice cards becoming due.
+const clock = ref(now());
+const dueNowCount = computed(() => props.cards.filter((c) => c.due <= clock.value).length);
+
+const PRACTICE_LABELS = {
+  weak: 'Weak cards',
+  mistakes: 'Recent mistakes',
+  ahead: 'Ahead',
+  random: 'Random mix',
+  reverse: 'Reverse',
+  endless: 'Endless',
+  all: 'All cards',
+};
+const practiceTitle = computed(() => {
+  const s = session.value;
+  if (!s || s.mode === 'due') return '';
+  return s.mode === 'endless' ? 'Endless practice' : `Bonus practice · ${PRACTICE_LABELS[s.mode]}`;
+});
+const practiceNote = computed(() => (session.value && session.value.mode === 'reverse'
+  ? 'Direction flipped for this session. Ratings save to stats, schedule unchanged.'
+  : 'Ratings save to stats, schedule unchanged.'));
+
+const progressLabel = computed(() => {
+  const s = session.value;
+  if (!s || s.mode === 'due') return 'Study session';
+  return s.mode === 'endless' ? 'Endless practice' : 'Practice session';
+});
 const progressCount = computed(() => {
   const s = session.value;
-  if (!s || !s.ids.length) return '';
-  return `${s.ids.length - s.pos} ${s.mode === 'all' ? 'left' : 'due'} · ${s.pos + 1} of ${s.ids.length}`;
+  if (!s) return '';
+  if (s.mode === 'endless') return `${s.pos} rated · no end`;
+  if (!s.ids.length) return '';
+  return `${s.ids.length - s.pos} ${s.mode === 'due' ? 'due' : 'left'} · ${s.pos + 1} of ${s.ids.length}`;
 });
-const progressMax = computed(() => (session.value ? session.value.ids.length : 0));
-const progressNow = computed(() => (session.value && session.value.ids.length ? session.value.pos + 1 : 0));
+const progressMax = computed(() => {
+  const s = session.value;
+  if (!s) return 0;
+  return s.mode === 'endless' ? Math.max(s.pos, 1) : s.ids.length;
+});
+const progressNow = computed(() => {
+  const s = session.value;
+  if (!s) return 0;
+  if (s.mode === 'endless') return s.pos;
+  return s.ids.length ? s.pos + 1 : 0;
+});
 const progressWidth = computed(() => {
   const s = session.value;
   if (!s || !s.ids.length) return '0%';
@@ -80,9 +139,17 @@ const summaryTotal = computed(() => {
   return `You reviewed ${total} card${total === 1 ? '' : 's'} this session.`;
 });
 
-const emptyTitle = computed(() => (props.cards.length === 0 ? 'No cards yet' : 'All caught up'));
+const emptyTitle = computed(() => {
+  if (props.cards.length === 0) return 'No cards yet';
+  return dueNowCount.value > 0 ? 'Cards are due' : 'All caught up';
+});
 const emptyText = computed(() => {
   if (props.cards.length === 0) return 'Create your first flashcard to start learning.';
+  const t = clock.value;
+  const dueCount = props.cards.filter((c) => c.due <= t).length;
+  if (dueCount > 0) {
+    return `${dueCount} card${dueCount === 1 ? '' : 's'} came due while you were here. Resume studying or warm up with bonus practice.`;
+  }
   const next = props.cards.reduce((min, c) => Math.min(min, c.due), Infinity);
   return `Nothing is due right now. Next review ${fmtDue(next)} · ${props.cards.length} card${props.cards.length === 1 ? '' : 's'} in your deck.`;
 });
@@ -103,15 +170,42 @@ function focusTarget() {
   if (el) el.focus({ preventScroll: true });
 }
 
+function pickEndless(previousId) {
+  const card = endlessPick(props.cards, history.value, now(), previousId);
+  if (!card) {
+    session.value = null;
+    return;
+  }
+  session.value.currentId = card.id;
+  resetAttempt();
+}
+
 function startSession(sessionMode) {
   const t = now();
-  const pool = sessionMode === 'all' ? props.cards : props.cards.filter((c) => c.due <= t);
+  clock.value = t;
+  let ids;
+  if (sessionMode === 'due') ids = props.cards.filter((c) => c.due <= t).map((c) => c.id);
+  else if (sessionMode === 'endless') ids = [];
+  else ids = practicePool(sessionMode, props.cards, history.value, t).map((c) => c.id);
   session.value = {
     mode: sessionMode,
-    ids: pool.map((c) => c.id),
+    ids,
     pos: 0,
     counts: { 1: 0, 2: 0, 3: 0, 4: 0 },
+    currentId: null,
+    lastId: null,
   };
+  if (sessionMode === 'endless') pickEndless(null);
+  resetAttempt();
+}
+
+function stopPractice() {
+  const s = session.value;
+  if (!s || s.mode === 'due') return;
+  const total = s.counts[1] + s.counts[2] + s.counts[3] + s.counts[4];
+  if (!total) session.value = null;
+  else if (s.mode === 'endless') s.currentId = null;
+  else s.pos = s.ids.length;
   resetAttempt();
 }
 
@@ -157,12 +251,22 @@ function skip() {
 
 async function rate(rating) {
   const card = currentCard.value;
-  if (!card || !flipped.value || busy.value) return;
+  const s = session.value;
+  if (!card || !s || !flipped.value || busy.value) return;
   busy.value = true;
   try {
-    await props.review(card.id, rating);
-    session.value.counts[rating] += 1;
-    session.value.pos += 1;
+    if (s.mode === 'due') await props.review(card.id, rating);
+    else await practiceFn(card.id, rating, s.mode);
+    s.counts[rating] += 1;
+    s.pos += 1;
+    if (s.mode === 'endless') s.lastId = card.id;
+    clock.value = now();
+    // Newly due cards outrank bonus practice, so switch queues between ratings.
+    if (s.mode !== 'due' && props.cards.some((c) => c.due <= clock.value)) {
+      startSession('due');
+    } else if (s.mode === 'endless') {
+      pickEndless(card.id);
+    }
     await nextTick();
     if (props.active && currentCard.value) focusTarget();
   } catch (e) {
@@ -174,14 +278,26 @@ async function rate(rating) {
 
 watch(currentCard, resetAttempt);
 
-watch(() => props.active, (active) => {
-  if (!active) return;
-  if (showEmpty.value) startSession('due');
-  if (isWrite.value && !flipped.value && currentCard.value) nextTick(focusTarget);
-});
+let clockTimer = null;
+function stopClock() {
+  if (clockTimer !== null) {
+    clearInterval(clockTimer);
+    clockTimer = null;
+  }
+}
 
-watch([direction, mode], () => {
-  savePrefs();
+watch(() => props.active, (active) => {
+  stopClock();
+  if (!active) return;
+  clock.value = now();
+  clockTimer = setInterval(() => { clock.value = now(); }, 30000);
+  if (showEmpty.value && dueNowCount.value > 0) startSession('due');
+  if (isWrite.value && !flipped.value && currentCard.value) nextTick(focusTarget);
+}, { immediate: true });
+
+watch([direction, mode], savePrefs);
+
+watch([effectiveDirection, mode], () => {
   resetAttempt();
   nextTick(() => {
     if (currentCard.value && props.active) focusTarget();
@@ -193,24 +309,43 @@ watch(() => props.cards.map((c) => c.id), (ids, previous) => {
   const present = new Set(ids);
   const added = ids.filter((id) => !knownIds.has(id));
   const removed = [...knownIds].filter((id) => !present.has(id));
+  const s = session.value;
+  if (!s) {
+    if (added.length) startSession('due');
+    return;
+  }
   for (const id of removed) {
-    const idx = session.value.ids.indexOf(id);
+    const idx = s.ids.indexOf(id);
     if (idx !== -1) {
-      session.value.ids.splice(idx, 1);
-      if (idx < session.value.pos) session.value.pos -= 1;
+      s.ids.splice(idx, 1);
+      if (idx < s.pos) s.pos -= 1;
     }
   }
+  if (s.mode === 'endless') {
+    if (s.currentId !== null && !present.has(s.currentId)) pickEndless(s.lastId);
+    return;
+  }
   if (added.length) {
-    if (currentCard.value) session.value.ids.push(...added);
+    if (currentCard.value) s.ids.push(...added);
     else startSession('due');
   }
 });
 
 function onKeydown(e) {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!props.active || document.querySelector('dialog[open]')) return;
+  if (e.key === 'Escape') {
+    // Escape order: the IME cancels composition, the word-stats popover closes itself, then practice stops.
+    if (e.isComposing || document.querySelector('.word-stats-pop')) return;
+    // Deliberately not gated on the target: Stop must work while the answer input is focused.
+    if (isPractice.value && currentCard.value && !busy.value) {
+      e.preventDefault();
+      stopPractice();
+    }
+    return;
+  }
   const t = e.target;
   if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-  if (!props.active || document.querySelector('dialog[open]')) return;
   if (e.code === 'Space' && !isWrite.value) {
     if (!currentCard.value) return;
     e.preventDefault();
@@ -222,15 +357,11 @@ function onKeydown(e) {
 
 startSession('due');
 
-onMounted(() => {
-  document.addEventListener('keydown', onKeydown);
-  if (props.active && currentCard.value && isWrite.value) {
-    nextTick(() => {
-      if (answerInput.value) answerInput.value.focus({ preventScroll: true });
-    });
-  }
+onMounted(() => document.addEventListener('keydown', onKeydown));
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onKeydown);
+  stopClock();
 });
-onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 </script>
 
 <template>
@@ -253,12 +384,24 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
         </div>
       </div>
 
+      <div id="practice-bar" class="practice-bar" :hidden="!isPractice || !currentCard">
+        <svg class="icon practice-bar-icon" aria-hidden="true"><use href="#i-study"/></svg>
+        <div class="practice-bar-text">
+          <span id="practice-title" class="practice-bar-title">{{ practiceTitle }}</span>
+          <span class="practice-bar-note">{{ practiceNote }}</span>
+        </div>
+        <button type="button" id="stop-practice" class="btn btn-ghost practice-stop" :disabled="busy" @click="stopPractice">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span>Stop practice</span><kbd>Esc</kbd>
+        </button>
+      </div>
+
       <div id="study-progress" class="study-progress" :hidden="!currentCard">
         <div class="progress-text">
           <span id="progress-label">{{ progressLabel }}</span>
           <span id="progress-count" class="progress-count">{{ progressCount }}</span>
         </div>
         <div id="progress-track" class="progress-track" role="progressbar" aria-label="Session progress"
+             :hidden="isEndless"
              aria-valuemin="0" :aria-valuemax="progressMax" :aria-valuenow="progressNow">
           <div id="progress-fill" class="progress-fill" :style="{ width: progressWidth }"></div>
         </div>
@@ -271,11 +414,11 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
           <span id="flashcard-inner" ref="flashcardInner" class="flashcard-inner">
             <span class="face front">
               <span class="lang-label">{{ frontLang }}</span>
-              <span id="card-term" class="term" :lang="promptLang">{{ prompt }}</span>
+              <span id="card-term" class="term" :lang="promptLang"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ prompt }}</WordStats></span>
             </span>
             <span class="face back">
               <span class="lang-label">{{ backLang }}</span>
-              <span id="card-translation" class="term" :lang="answerLang">{{ answer }}</span>
+              <span id="card-translation" class="term" :lang="answerLang"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ answer }}</WordStats></span>
               <span id="card-notes" class="notes">{{ notesText }}</span>
             </span>
           </span>
@@ -309,16 +452,16 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 
         <div id="rating-row" class="rating-row" role="group" aria-label="Rate your recall" :hidden="!flipped">
           <button type="button" class="rate-btn rate-again" data-rating="1" :disabled="busy" @click="rate(1)">
-            <kbd>1</kbd><span class="rate-name">Again</span><span class="rate-hint">10 min</span>
+            <kbd>1</kbd><span class="rate-name">Again</span><span class="rate-hint" v-if="!isPractice">10 min</span>
           </button>
           <button type="button" class="rate-btn rate-hard" data-rating="2" :disabled="busy" @click="rate(2)">
-            <kbd>2</kbd><span class="rate-name">Hard</span><span class="rate-hint">shorter</span>
+            <kbd>2</kbd><span class="rate-name">Hard</span><span class="rate-hint" v-if="!isPractice">shorter</span>
           </button>
           <button type="button" class="rate-btn rate-good" data-rating="3" :disabled="busy" @click="rate(3)">
-            <kbd>3</kbd><span class="rate-name">Good</span><span class="rate-hint">on time</span>
+            <kbd>3</kbd><span class="rate-name">Good</span><span class="rate-hint" v-if="!isPractice">on time</span>
           </button>
           <button type="button" class="rate-btn rate-easy" data-rating="4" :disabled="busy" @click="rate(4)">
-            <kbd>4</kbd><span class="rate-name">Easy</span><span class="rate-hint">longer</span>
+            <kbd>4</kbd><span class="rate-name">Easy</span><span class="rate-hint" v-if="!isPractice">longer</span>
           </button>
         </div>
       </div>
@@ -328,41 +471,86 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
         <h2 id="study-empty-title">{{ emptyTitle }}</h2>
         <p id="study-empty-text">{{ emptyText }}</p>
         <div class="state-actions">
-          <button type="button" id="practice-all-btn" class="btn btn-ghost" :hidden="cards.length === 0"
-                  @click="startSession('all')">
-            <svg class="icon" aria-hidden="true"><use href="#i-study"/></svg><span>Practice all cards</span>
+          <button type="button" id="resume-due-btn" class="btn btn-primary"
+                  v-if="showEmpty && dueNowCount > 0" @click="startSession('due')">
+            <svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg>
+            <span>Study {{ dueNowCount }} due card{{ dueNowCount === 1 ? '' : 's' }}</span>
           </button>
-          <button type="button" id="empty-add-btn" class="btn btn-primary" @click="emit('add')">
+          <button type="button" id="empty-add-btn" class="btn"
+                  :class="dueNowCount > 0 ? 'btn-ghost' : 'btn-primary'" @click="emit('add')">
             <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add card</span>
           </button>
         </div>
+        <PracticeMenu v-if="showEmpty && cards.length" :cards="cards" :events="history"
+                      :now-seconds="clock" @start="startSession"/>
       </div>
 
       <div id="study-summary" class="state-panel" :hidden="!showSummary">
         <svg class="state-icon" aria-hidden="true"><use href="#i-check-circle"/></svg>
         <h2>Session complete</h2>
         <p id="summary-total">{{ summaryTotal }}</p>
-        <div class="summary-grid" aria-label="Session results">
+        <div class="summary-grid" v-if="session" aria-label="Session results">
           <div class="summary-cell rate-again"><span id="sum-1" class="summary-num">{{ session.counts[1] }}</span><span class="summary-name">Again</span></div>
           <div class="summary-cell rate-hard"><span id="sum-2" class="summary-num">{{ session.counts[2] }}</span><span class="summary-name">Hard</span></div>
           <div class="summary-cell rate-good"><span id="sum-3" class="summary-num">{{ session.counts[3] }}</span><span class="summary-name">Good</span></div>
           <div class="summary-cell rate-easy"><span id="sum-4" class="summary-num">{{ session.counts[4] }}</span><span class="summary-name">Easy</span></div>
         </div>
         <div class="state-actions">
-          <button type="button" id="study-again-btn" class="btn btn-primary" @click="startSession('due')">
+          <button type="button" id="resume-due-btn" class="btn btn-primary"
+                  v-if="showSummary && dueNowCount > 0" @click="startSession('due')">
+            <svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg>
+            <span>Study {{ dueNowCount }} due card{{ dueNowCount === 1 ? '' : 's' }}</span>
+          </button>
+          <button type="button" id="study-again-btn" class="btn btn-primary" :hidden="dueNowCount > 0"
+                  @click="startSession('due')">
             <svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg><span>Study again</span>
           </button>
           <button type="button" id="browse-cards-btn" class="btn btn-ghost" @click="emit('browse')">
             <svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg><span>Browse cards</span>
           </button>
         </div>
+        <PracticeMenu v-if="showSummary && cards.length" :cards="cards" :events="history"
+                      :now-seconds="clock" @start="startSession"/>
       </div>
 
       <p class="kbd-hints" aria-hidden="true">
         <template v-if="isWrite"><kbd>Enter</kbd> check <span class="dot">·</span> </template>
         <template v-else><kbd>Space</kbd> flip <span class="dot">·</span> </template>
-        <kbd>1</kbd>–<kbd>4</kbd> rate <span class="dot">·</span> <kbd>N</kbd> new card
+        <kbd>1</kbd>–<kbd>4</kbd> rate
+        <template v-if="isPractice && currentCard"> <span class="dot">·</span> <kbd>Esc</kbd> stop</template>
+        <span class="dot">·</span> <kbd>N</kbd> new card
       </p>
     </div>
   </section>
 </template>
+
+<style scoped>
+.practice-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--orange-dim);
+  border: 1px solid rgba(255, 133, 51, 0.25);
+  border-radius: var(--radius);
+  animation: rise 0.25s ease;
+}
+.practice-bar-icon { color: var(--orange); }
+.practice-bar-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.practice-bar-title { font-size: 0.85rem; font-weight: 700; color: var(--orange-soft); }
+.practice-bar-note { font-size: 0.74rem; color: var(--muted); line-height: 1.4; }
+.practice-stop { flex: none; padding: 7px 12px; font-size: 0.82rem; }
+.practice-stop kbd { background: #0001; border-color: #0002; color: inherit; }
+
+@media (max-width: 640px) {
+  .practice-bar { flex-wrap: wrap; gap: 8px 10px; }
+  .practice-bar-text { flex-basis: calc(100% - 30px); }
+  .practice-stop { flex: 1; }
+}
+</style>

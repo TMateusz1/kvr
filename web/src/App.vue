@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, provide, ref } from 'vue'
 import { api } from './api'
 import Study from './Study.vue'
 import Cards from './Cards.vue'
@@ -30,6 +30,8 @@ function report(error) {
 
 async function load() {
   loadError.value = ''
+  // Stats must never block studying; the Stats tab surfaces its own errors.
+  loadStats().catch(() => {})
   try {
     const [list, config] = await Promise.all([api.cards(), api.settings()])
     cards.value = list
@@ -52,9 +54,6 @@ async function save(id, input) {
   notify(id == null ? 'Card added' : 'Changes saved')
   return replaceCard(card)
 }
-async function review(id, rating) {
-  return replaceCard(await api.review(id, rating))
-}
 async function remove(id) {
   await api.remove(id)
   cards.value = cards.value.filter(card => card.id !== id)
@@ -64,7 +63,55 @@ async function savePath(path) {
   settings.value = await api.savePath(path)
   notify('Path saved. Restart KVR to switch databases.')
 }
-const loadStats = () => api.stats()
+
+const history = ref([])
+// Always the latest unhandled write, and it settles after that write appends
+// its event, so awaiting it means every earlier append is already visible.
+let pending = Promise.resolve()
+
+function settle(write) {
+  pending = write.catch(() => {})
+  return write
+}
+function record(event) {
+  history.value.push(event)
+}
+// Scheduled reviews only return the card. The scheduler saves due as the review
+// time plus the interval in days, or ten minutes when Again clears it, so the
+// server's own timestamp is recovered exactly rather than guessed from the clock.
+function scheduledAt(card) {
+  return card.due - (card.interval * 86400 || 600)
+}
+async function loadStats() {
+  while (true) {
+    // A rating commits before its response reaches us, so a snapshot may already
+    // hold an event that local append would add again. Adopt it only while the
+    // same write is still pending, otherwise wait for it and refetch.
+    const seen = pending
+    await seen
+    if (pending !== seen) continue
+    const list = await api.stats()
+    if (pending !== seen) continue
+    const server = Array.isArray(list) ? list : []
+    history.value = server
+    return server
+  }
+}
+async function reviewCard(id, rating) {
+  const card = replaceCard(await api.review(id, rating))
+  record({ cardId: id, at: scheduledAt(card), rating })
+  return card
+}
+async function practiceCard(id, rating, mode) {
+  const event = await api.practice(id, rating, mode)
+  record(event)
+  return event
+}
+// The catch copy keeps rejections handled because only a waiting load reads it.
+const review = (id, rating) => settle(reviewCard(id, rating))
+const practice = (id, rating, mode) => settle(practiceCard(id, rating, mode))
+provide('history', history)
+provide('practice', practice)
 function shortcut(event) {
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
   if (event.target.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return

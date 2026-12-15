@@ -17,11 +17,26 @@ Choose **English → Polish** or **Polish → English** and a mode.
 - **Reveal** flips the card on a click or Space.
 - **Write** lets you type your answer and press Enter to check it. Choose **Show answer** to skip. Case and extra whitespace are ignored. Polish accents count.
 
-Rate with **1** Again, **2** Hard, **3** Good or **4** Easy. Only rating changes the schedule. Both directions share the same review history. This browser remembers your choices.
+Rate with **1** Again, **2** Hard, **3** Good or **4** Easy. A scheduled rating updates the review schedule. Both directions share the same review history. This browser remembers your choices.
+
+### Bonus practice
+
+After a session summary or once you catch up on every due card, KVR offers bonus practice. Keep drilling without touching the schedule. No bonus rating moves a due date, even in **All** mode.
+
+- **Weak cards** drills the 15 cards with the highest share of Again and Hard ratings.
+- **Mistakes** replays cards you rated Again or Hard in the last 7 days, newest mistake first.
+- **Ahead** previews cards due in the next 7 days.
+- **Random** shuffles 20 cards. **Reverse** does the same in the opposite direction.
+- **All** runs every card in due order.
+- **Endless** keeps drawing one card at a time from the weak, mistakes, ahead and random pools with weights 40/25/20/15. It avoids immediate repeats and prioritizes newly due cards.
+
+Bonus ratings still count in your stats and feed the weak and mistakes pools.
 
 ## Stats
 
-Stats shows your review history grouped by the browser's local day. Recall is the percentage of ratings other than Again. Every rating records an event with the card ID, time and rating. Events stay after you delete a card and never include its text. Only reviews made after the upgrade to schema version 2 appear. KVR does not invent history for earlier reviews.
+Stats shows your review history grouped by the browser's local day. Pick a period of 7, 30 or 90 days or all time. The dashboard separates scheduled reviews from bonus practice, so extra drilling is easy to tell apart from your spaced repetition. Recall is the percentage of ratings other than Again. In Cards, hover or focus a word to see its lifetime counts split into scheduled reviews and bonus practice.
+
+Every rating records an event with the card ID, time and rating. Bonus events also carry their practice mode. Events stay after you delete a card and never include its text. Only reviews made after the upgrade to schema version 2 appear. KVR does not invent history for earlier reviews.
 
 ## Build and check
 
@@ -81,7 +96,7 @@ Compose creates a separate named volume at `/state`. The default database is `/s
 
 ### Back up and upgrade
 
-Stop KVR before copying the volume contents. Back up before upgrading. The database migrates to schema version 2 on first start and older releases cannot read it. Run these commands from the same Compose project directory.
+Stop KVR before copying the volume contents. Back up before upgrading. The database migrates to schema version 3 on first start and older releases cannot read it. Run these commands from the same Compose project directory.
 
 ```sh
 docker compose stop kvr
@@ -105,7 +120,7 @@ db_path = "/Users/me/Google Drive/KVR/flashcards.db"
 
 For temporary selection use `./kvr -db "/absolute/path/cards.db"` or KVR_DB. To change port use `./kvr -addr 127.0.0.1:9090`.
 
-The first start of this release migrates the database to schema version 2 in one atomic transaction. Older releases cannot read version 2 databases. Back up before upgrading. Stop KVR and copy the closed database file to a safe place.
+The first start of this release migrates the database to schema version 3 in one atomic transaction. Version 1 and version 2 databases both upgrade in place and keep every card, review event and count. Version 3 marks which events came from bonus practice. Older releases cannot read version 3 databases. Back up before upgrading. Stop KVR and copy the closed database file to a safe place.
 
 Prefer a local disk. For a synced folder, mark the file available offline and pause sync during use. Run one instance on one machine at a time. Close it and finish syncing before opening elsewhere. Keep separate backups. SQLite locking cannot coordinate independent cloud copies. Avoid streaming and network filesystems. Anyone with local access to the port can read and modify cards and select database paths.
 

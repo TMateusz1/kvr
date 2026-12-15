@@ -196,6 +196,7 @@ func TestInvalidCardID(t *testing.T) {
 		requireError(t, do(t, h, http.MethodPut, "/api/cards/"+id, `{"term":"a","translation":"b"}`), http.StatusBadRequest)
 		requireError(t, do(t, h, http.MethodDelete, "/api/cards/"+id, ""), http.StatusBadRequest)
 		requireError(t, do(t, h, http.MethodPost, "/api/cards/"+id+"/review", `{"rating":3}`), http.StatusBadRequest)
+		requireError(t, do(t, h, http.MethodPost, "/api/cards/"+id+"/practice", `{"rating":3,"practice":"weak"}`), http.StatusBadRequest)
 	}
 }
 
@@ -455,6 +456,7 @@ func TestMethodNotAllowed(t *testing.T) {
 		{http.MethodGet, "/api/cards/1", "PUT, DELETE"},
 		{http.MethodPost, "/api/cards/1", "PUT, DELETE"},
 		{http.MethodGet, "/api/cards/1/review", "POST"},
+		{http.MethodGet, "/api/cards/1/practice", "POST"},
 		{http.MethodPost, "/api/stats", "GET"},
 		{http.MethodPost, "/api/settings", "GET, PUT"},
 		{http.MethodDelete, "/api/settings", "GET, PUT"},

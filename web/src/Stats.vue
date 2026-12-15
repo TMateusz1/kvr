@@ -1,9 +1,11 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import WordStats from './WordStats.vue';
 import {
-  RATINGS, WEEKDAYS, barHeight, busiestDay, currentStreak, dailyCounts, dayKey,
-  difficultCards, forecast, formatDay, heatLevel, heatWeeks, keyToDate, maturity,
-  peakIndex, percent, periodStart, summarize, topReviewed,
+  RATINGS, WEEKDAYS, barHeight, busiestDay, currentStreak, dailyCounts, dailySeries,
+  dayKey, difficultCards, forecast, formatDay, heatLevel, heatWeeks, keyToDate,
+  maturity, peakIndex, percent, percentPrecise, periodStart, practiceModeRows,
+  summarize, topReviewed, wordRows,
 } from './stats.js';
 
 const props = defineProps({
@@ -34,7 +36,28 @@ function setPeriod(value) {
   } catch { /* preferences stay session-only */ }
 }
 
-const events = shallowRef(null);
+const SOURCE_KEY = 'kvr.stats-source';
+const SOURCES = [
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'practice', label: 'Practice' },
+];
+const source = ref('scheduled');
+try {
+  const saved = localStorage.getItem(SOURCE_KEY);
+  if (SOURCES.some((s) => s.value === saved)) source.value = saved;
+} catch { /* storage unavailable — source stays session-only */ }
+
+function setSource(value) {
+  source.value = value;
+  try {
+    localStorage.setItem(SOURCE_KEY, value);
+  } catch { /* preferences stay session-only */ }
+}
+
+// App keeps the injected history live after every rating; the local snapshot
+// only gates loading and covers standalone use without a provider.
+const history = inject('history', null);
+const fetched = shallowRef(null);
 const loading = ref(false);
 const loadError = ref('');
 const clock = ref(Date.now());
@@ -49,11 +72,11 @@ async function refresh() {
   try {
     const list = await props.load();
     if (id !== requestId) return;
-    events.value = Array.isArray(list) ? list : [];
+    fetched.value = Array.isArray(list) ? list : (history ? history.value || [] : []);
     loadError.value = '';
   } catch (e) {
     if (id !== requestId) return;
-    if (events.value) emit('error', e.message);
+    if (fetched.value) emit('error', e.message);
     else loadError.value = e.message;
   } finally {
     if (id === requestId) loading.value = false;
@@ -61,27 +84,59 @@ async function refresh() {
 }
 
 // The API already returns events in chronological order.
-const allEvents = computed(() => events.value || []);
-const hasEvents = computed(() => allEvents.value.length > 0);
-const allDays = computed(() => dailyCounts(allEvents.value));
+const allEvents = computed(() => (history ? history.value : fetched.value) || []);
+const sourceEvents = computed(() => allEvents.value.filter(
+  (e) => (source.value === 'practice' ? e.practice : !e.practice),
+));
+const hasSourceEvents = computed(() => sourceEvents.value.length > 0);
+const sourceDays = computed(() => dailyCounts(sourceEvents.value));
 // The key is a stable primitive, so day-based charts recompute only when the
 // local day changes, not on every clock tick.
 const todayKey = computed(() => dayKey(new Date(clock.value)));
 const today = computed(() => keyToDate(todayKey.value));
-const start = computed(() => periodStart(period.value, allEvents.value, today.value));
+const start = computed(() => periodStart(period.value, sourceEvents.value, today.value));
 const periodEvents = computed(() => {
   const from = start.value.getTime() / 1000;
-  return allEvents.value.filter((e) => e.at >= from);
+  return sourceEvents.value.filter((e) => e.at >= from);
 });
+const hasPeriodEvents = computed(() => periodEvents.value.length > 0);
 const summary = computed(() => summarize(periodEvents.value));
-const streak = computed(() => currentStreak(allDays.value, today.value));
-const todayCount = computed(() => allDays.value.get(todayKey.value) || 0);
+const streak = computed(() => currentStreak(sourceDays.value, today.value));
+const todayCount = computed(() => sourceDays.value.get(todayKey.value) || 0);
 const avgPerActive = computed(() => (summary.value.activeDays
   ? (summary.value.total / summary.value.activeDays).toFixed(1)
   : '0'));
 const periodLabel = computed(() => (period.value === 'all' ? 'all time' : `last ${period.value} days`));
+const sourceLabel = computed(() => (source.value === 'practice' ? 'practice' : 'scheduled'));
 
-const heat = computed(() => heatWeeks(start.value, today.value, summary.value.days));
+const emptyTitle = computed(() => {
+  if (!allEvents.value.length) return 'No activity yet';
+  return source.value === 'practice' ? 'No practice yet' : 'No scheduled reviews';
+});
+const emptyText = computed(() => {
+  if (!allEvents.value.length) {
+    return 'Reviews are tracked from this KVR version onward. Rate your first card and the charts will light up.';
+  }
+  return source.value === 'practice'
+    ? 'Practice sessions are tracked separately. Start one from the Study tab and it will appear here.'
+    : 'Every tracked review so far was practice. Scheduled reviews appear here after regular study sessions.';
+});
+
+// Short periods read better as full-width daily bars; long histories keep the
+// compact week-by-week heatmap.
+const showTrend = computed(() => period.value === '7' || period.value === '30');
+const trend = computed(() => (showTrend.value
+  ? dailySeries(start.value, today.value, summary.value.days)
+  : []));
+const maxTrend = computed(() => Math.max(0, ...trend.value.map((d) => d.count)));
+function trendLabel(d, i) {
+  if (period.value === '7') return WEEKDAYS[(d.date.getDay() + 6) % 7];
+  return d.today || i % 5 === 0 ? String(d.date.getDate()) : '';
+}
+
+const heat = computed(() => (showTrend.value
+  ? []
+  : heatWeeks(start.value, today.value, summary.value.days)));
 const heatMax = computed(() => Math.max(0, ...heat.value.flatMap(
   (w) => w.cells.map((c) => (c.inRange ? c.count : 0)),
 )));
@@ -102,8 +157,9 @@ function cellLabel(cell) {
 const ratingRows = computed(() => RATINGS.map((r) => ({
   ...r,
   count: summary.value.ratings[r.value],
-  pct: percent(summary.value.ratings[r.value], summary.value.total),
+  pct: percentPrecise(summary.value.ratings[r.value], summary.value.total),
 })));
+const modeRows = computed(() => practiceModeRows(periodEvents.value));
 
 const weekdayPeak = computed(() => peakIndex(summary.value.weekdays));
 const hourPeak = computed(() => peakIndex(summary.value.hours));
@@ -112,6 +168,28 @@ const maxHour = computed(() => Math.max(...summary.value.hours));
 const hourLabel = (h) => `${String(h).padStart(2, '0')}:00`;
 
 const difficult = computed(() => difficultCards(periodEvents.value, props.cards));
+
+const WORDS_PAGE_SIZE = 8;
+const wordQuery = ref('');
+const wordPage = ref(0);
+const words = computed(() => wordRows(periodEvents.value, props.cards));
+const filteredWords = computed(() => {
+  const q = wordQuery.value.trim().toLowerCase();
+  return q ? words.value.filter((w) => w.term.toLowerCase().includes(q)) : words.value;
+});
+const wordPageCount = computed(() => Math.max(1, Math.ceil(filteredWords.value.length / WORDS_PAGE_SIZE)));
+const safeWordPage = computed(() => Math.min(wordPage.value, wordPageCount.value - 1));
+const pageWords = computed(() => filteredWords.value.slice(
+  safeWordPage.value * WORDS_PAGE_SIZE,
+  (safeWordPage.value + 1) * WORDS_PAGE_SIZE,
+));
+const wordRange = computed(() => {
+  const n = filteredWords.value.length;
+  if (!n) return '0 words';
+  const from = safeWordPage.value * WORDS_PAGE_SIZE + 1;
+  return `${from}–${Math.min(n, from + WORDS_PAGE_SIZE - 1)} of ${n}`;
+});
+watch([wordQuery, source, period], () => { wordPage.value = 0; });
 
 const deck = computed(() => maturity(props.cards));
 const MATURITY = [
@@ -163,6 +241,18 @@ onBeforeUnmount(stopClock);
           <svg class="icon" :class="{ spinning: loading }" aria-hidden="true"><use href="#i-sync"/></svg>
         </button>
       </div>
+      <div class="stats-source-row">
+        <div id="stats-source" class="period-picker" role="group" aria-label="Stats source">
+          <button v-for="s in SOURCES" :key="s.value" type="button" class="period-btn"
+                  :data-source="s.value" :aria-pressed="String(source === s.value)"
+                  @click="setSource(s.value)">{{ s.label }}</button>
+        </div>
+        <p class="source-hint">
+          {{ source === 'practice'
+            ? 'Practice sessions leave the schedule untouched.'
+            : 'Scheduled reviews drive the deck schedule.' }}
+        </p>
+      </div>
 
       <div v-if="loadError" class="state-panel">
         <svg class="state-icon" aria-hidden="true"><use href="#i-alert"/></svg>
@@ -174,25 +264,28 @@ onBeforeUnmount(stopClock);
           </button>
         </div>
       </div>
-      <div v-else-if="!events" class="state-panel" role="status">
+      <div v-else-if="!fetched" class="state-panel" role="status">
         <p>Loading stats…</p>
       </div>
-      <div v-else-if="!hasEvents && cards.length === 0" class="state-panel">
+      <div v-else-if="!allEvents.length && cards.length === 0" class="state-panel">
         <svg class="state-icon" aria-hidden="true"><use href="#i-stats"/></svg>
         <h2>Nothing to chart yet</h2>
         <p>Add cards and review them — your activity will appear here.</p>
       </div>
 
       <div v-else class="stats-grid">
-        <div v-if="!hasEvents" class="state-panel panel-wide">
+        <div v-if="!hasSourceEvents" class="state-panel panel-wide">
           <svg class="state-icon" aria-hidden="true"><use href="#i-stats"/></svg>
-          <h2>No activity yet</h2>
-          <p>Reviews are tracked from this KVR version onward. Rate your first card and the charts will light up.</p>
+          <h2>{{ emptyTitle }}</h2>
+          <p>{{ emptyText }}</p>
         </div>
 
-        <div v-if="hasEvents" class="panel panel-wide">
-          <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-stats"/></svg>Overview</h2>
-          <div class="stat-grid">
+        <div v-if="hasSourceEvents" class="panel panel-wide">
+          <h2 class="panel-title">
+            <svg class="icon" aria-hidden="true"><use href="#i-stats"/></svg>Overview
+            <span class="title-tag">{{ sourceLabel }}</span>
+          </h2>
+          <div class="stat-grid kpi-grid">
             <div class="stat-cell">
               <span id="stat-reviews" class="stat-value">{{ summary.total }}</span>
               <span class="stat-name">Reviews</span>
@@ -213,33 +306,48 @@ onBeforeUnmount(stopClock);
               <span class="stat-name">Current streak</span>
               <span class="stat-hint">days in a row</span>
             </div>
-            <div class="stat-cell">
-              <span id="stat-best" class="stat-value">{{ summary.best }}</span>
-              <span class="stat-name">Best streak</span>
-              <span class="stat-hint">in this period</span>
+          </div>
+          <div class="sub-grid">
+            <div class="sub-cell" title="Longest run of active days in this period">
+              <span id="stat-best" class="sub-value">{{ summary.best }}</span>
+              <span class="sub-name">Best streak</span>
             </div>
-            <div class="stat-cell">
-              <span id="stat-active-days" class="stat-value">{{ summary.activeDays }}</span>
-              <span class="stat-name">Active days</span>
-              <span class="stat-hint">with reviews</span>
+            <div class="sub-cell" title="Days with at least one review in this period">
+              <span id="stat-active-days" class="sub-value">{{ summary.activeDays }}</span>
+              <span class="sub-name">Active days</span>
             </div>
-            <div class="stat-cell">
-              <span id="stat-unique" class="stat-value">{{ summary.uniqueCards }}</span>
-              <span class="stat-name">Cards reviewed</span>
-              <span class="stat-hint">unique in period</span>
+            <div class="sub-cell" title="Unique cards reviewed in this period">
+              <span id="stat-unique" class="sub-value">{{ summary.uniqueCards }}</span>
+              <span class="sub-name">Cards reviewed</span>
             </div>
-            <div class="stat-cell">
-              <span id="stat-avg" class="stat-value">{{ avgPerActive }}</span>
-              <span class="stat-name">Daily average</span>
-              <span class="stat-hint">per active day</span>
+            <div class="sub-cell" title="Reviews per active day in this period">
+              <span id="stat-avg" class="sub-value">{{ avgPerActive }}</span>
+              <span class="sub-name">Daily average</span>
             </div>
           </div>
         </div>
 
-        <div v-if="hasEvents" class="panel panel-wide">
-          <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>Daily activity</h2>
+        <div v-if="hasSourceEvents && !hasPeriodEvents" class="panel panel-wide">
+          <p class="chart-empty">No {{ sourceLabel }} reviews in the {{ periodLabel }}.</p>
+        </div>
+
+        <div v-if="hasPeriodEvents" class="panel panel-wide">
+          <h2 class="panel-title">
+            <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>Daily activity
+            <span class="title-tag">{{ sourceLabel }}</span>
+          </h2>
           <p class="sr-only">{{ heatSummary }}</p>
-          <div class="heatmap" role="group" aria-label="Reviews per day">
+          <div v-if="showTrend" class="bar-chart trend-chart" :class="{ 'trend-short': period === '7' }"
+               role="group" aria-label="Reviews per day">
+            <div v-for="(d, i) in trend" :key="d.key" class="bar-col" :class="{ 'bar-today': d.today }"
+                 role="img" :aria-label="`${formatDay(d.date)}: ${d.count} reviews`"
+                 :title="`${formatDay(d.date)}: ${d.count} reviews`">
+              <span class="bar-value">{{ d.count || '' }}</span>
+              <span class="bar-track-v"><span class="bar-fill-v" :style="{ height: barHeight(d.count, maxTrend) }"></span></span>
+              <span class="bar-label">{{ trendLabel(d, i) }}</span>
+            </div>
+          </div>
+          <div v-else class="heatmap" role="group" aria-label="Reviews per day">
             <div class="heat-months" aria-hidden="true">
               <span v-for="w in heat" :key="w.key" class="heat-month">{{ w.label }}</span>
             </div>
@@ -262,7 +370,7 @@ onBeforeUnmount(stopClock);
               <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
               Activity is tracked from this KVR version onward. Earlier reviews are not included.
             </p>
-            <div class="heat-legend" aria-hidden="true">
+            <div v-if="!showTrend" class="heat-legend" aria-hidden="true">
               Less
               <span class="heat-cell heat-0"></span><span class="heat-cell heat-1"></span>
               <span class="heat-cell heat-2"></span><span class="heat-cell heat-3"></span>
@@ -272,7 +380,7 @@ onBeforeUnmount(stopClock);
           </div>
         </div>
 
-        <div v-if="hasEvents" class="panel">
+        <div v-if="hasPeriodEvents" class="panel">
           <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-check-circle"/></svg>Ratings</h2>
           <ul class="bar-rows">
             <li v-for="r in ratingRows" :key="r.value" class="bar-row">
@@ -290,19 +398,34 @@ onBeforeUnmount(stopClock);
           </p>
         </div>
 
-        <div v-if="hasEvents" class="panel">
+        <div v-if="hasPeriodEvents" class="panel">
           <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>Difficult cards</h2>
           <p class="panel-text">Highest Again share in this period, at least two tracked reviews.</p>
           <ul v-if="difficult.length" class="stat-list">
             <li v-for="d in difficult" :key="d.id">
-              <span class="stat-list-term" :class="{ 'is-deleted': d.deleted }" :title="d.term">{{ d.term }}</span>
+              <span class="stat-list-term" :class="{ 'is-deleted': d.deleted }"><WordStats :card-id="d.id">{{ d.term }}</WordStats></span>
               <span class="badge badge-again">{{ d.again }}/{{ d.total }} Again · {{ d.pct }}%</span>
             </li>
           </ul>
           <p v-else class="chart-empty">Nothing stands out in this period.</p>
         </div>
 
-        <div v-if="hasEvents" class="panel panel-wide">
+        <div v-if="hasPeriodEvents && source === 'practice'" class="panel panel-wide">
+          <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-study"/></svg>Practice modes</h2>
+          <div class="mode-grid">
+            <div v-for="m in modeRows" :key="m.value" class="mode-cell">
+              <span class="mode-value">{{ m.count }}</span>
+              <span class="mode-name">{{ m.label }}</span>
+              <span class="mode-pct">{{ m.pct }}%</span>
+            </div>
+          </div>
+          <p class="panel-note">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+            Practice reviews are recorded separately and never change the deck schedule.
+          </p>
+        </div>
+
+        <div v-if="hasPeriodEvents" class="panel panel-wide">
           <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-sync"/></svg>Study habits</h2>
           <div class="habits-grid">
             <figure class="mini-chart">
@@ -334,6 +457,65 @@ onBeforeUnmount(stopClock);
               </div>
             </figure>
           </div>
+        </div>
+
+        <div v-if="hasPeriodEvents" class="panel panel-wide">
+          <h2 class="panel-title">
+            <svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Word breakdown
+            <span class="title-tag">{{ periodLabel }}</span>
+          </h2>
+          <p class="panel-text">Rating counts and shares for {{ sourceLabel }} reviews, {{ periodLabel }}.</p>
+          <div class="words-toolbar">
+            <div class="search-box words-search">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+              <input id="stats-word-search" v-model="wordQuery" type="search"
+                     placeholder="Search words…" aria-label="Search words">
+            </div>
+            <span class="words-count">{{ wordRange }}</span>
+          </div>
+          <div v-if="pageWords.length" class="word-table-wrap">
+            <table class="word-table">
+              <thead>
+                <tr>
+                  <th scope="col" class="word-col">Word</th>
+                  <th scope="col" class="num-cell">Reviews</th>
+                  <th v-for="r in RATINGS" :key="r.value" scope="col"
+                      class="num-cell" :class="'tone-' + r.tone">{{ r.name }}</th>
+                  <th scope="col" class="num-cell">Recall</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="w in pageWords" :key="w.id">
+                  <td class="word-col">
+                    <span class="stat-list-term" :class="{ 'is-deleted': w.deleted }"><WordStats :card-id="w.id">{{ w.term }}</WordStats></span>
+                  </td>
+                  <td class="num-cell"><span class="cell-count">{{ w.total }}</span></td>
+                  <td v-for="r in RATINGS" :key="r.value" class="num-cell">
+                    <span class="cell-count">{{ w.ratings[r.value] }}</span>
+                    <span class="cell-pct">{{ w.shares[r.value] }}%</span>
+                  </td>
+                  <td class="num-cell"><span class="cell-count">{{ w.recall }}%</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="chart-empty">No words match “{{ wordQuery }}”.</p>
+          <div v-if="filteredWords.length > WORDS_PAGE_SIZE" class="words-pager">
+            <button type="button" id="stats-words-prev" class="icon-btn" aria-label="Previous page"
+                    :disabled="safeWordPage === 0" @click="wordPage = safeWordPage - 1">
+              <svg class="icon icon-flip" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </button>
+            <span class="pager-info">Page {{ safeWordPage + 1 }} of {{ wordPageCount }}</span>
+            <button type="button" id="stats-words-next" class="icon-btn" aria-label="Next page"
+                    :disabled="safeWordPage >= wordPageCount - 1" @click="wordPage = safeWordPage + 1">
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="cards.length" class="stats-section panel-wide">
+          <h2><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Deck &amp; schedule</h2>
+          <p>Driven by scheduled reviews only. Practice never changes due dates or intervals.</p>
         </div>
 
         <div v-if="cards.length" class="panel">
@@ -368,12 +550,12 @@ onBeforeUnmount(stopClock);
           </dl>
         </div>
 
-        <div v-if="top.length" class="panel">
+        <div v-if="top.length" class="panel panel-wide">
           <h2 class="panel-title"><svg class="icon" aria-hidden="true"><use href="#i-study"/></svg>Most reviewed</h2>
-          <p class="panel-text">Lifetime review counts stored on each card.</p>
-          <ul class="stat-list">
+          <p class="panel-text">Lifetime scheduled reviews stored on each card.</p>
+          <ul class="top-pills">
             <li v-for="c in top" :key="c.id">
-              <span class="stat-list-term" :title="c.term">{{ c.term }}</span>
+              <span class="stat-list-term"><WordStats :card-id="c.id">{{ c.term }}</WordStats></span>
               <span class="badge">{{ c.reviews }}×</span>
             </li>
           </ul>

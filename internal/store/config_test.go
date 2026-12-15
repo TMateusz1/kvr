@@ -152,7 +152,7 @@ func TestSetPathRejectsInvalidPaths(t *testing.T) {
 
 func TestDatabasePragmasAndSettingsConcurrency(t *testing.T) {
 	s := openTestStore(t)
-	for name, want := range map[string]string{"journal_mode": "delete", "synchronous": "2", "busy_timeout": "5000", "user_version": "2"} {
+	for name, want := range map[string]string{"journal_mode": "delete", "synchronous": "2", "busy_timeout": "5000", "user_version": "3"} {
 		var got string
 		if err := s.db.QueryRow("PRAGMA " + name).Scan(&got); err != nil || got != want {
 			t.Fatalf("%s = %s, expected %s (%v)", name, got, want, err)

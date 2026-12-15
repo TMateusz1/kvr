@@ -107,7 +107,7 @@ func TestEventsSurviveCardDeletionWithoutText(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"id", "card_id", "at", "rating"}
+	want := []string{"id", "card_id", "at", "rating", "practice"}
 	if len(columns) != len(want) {
 		t.Fatalf("review_events columns = %v, want %v", columns, want)
 	}
@@ -128,6 +128,9 @@ func TestEventsPersistAcrossReopen(t *testing.T) {
 	if _, err := s.Review(c.ID, study.RatingGood); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.Practice(c.ID, study.RatingHard, "mistakes"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Delete(c.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -140,8 +143,8 @@ func TestEventsPersistAcrossReopen(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s2.Close() })
 	var version int
-	if err := s2.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 2 {
-		t.Fatalf("user_version after reopen = %d (%v), want 2", version, err)
+	if err := s2.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 3 {
+		t.Fatalf("user_version after reopen = %d (%v), want 3", version, err)
 	}
 	cards, err := s2.List()
 	if err != nil {
@@ -150,7 +153,10 @@ func TestEventsPersistAcrossReopen(t *testing.T) {
 	if len(cards) != 8 {
 		t.Fatalf("reopen reseeded: %d cards, want 8", len(cards))
 	}
-	requireEvents(t, s2, []ReviewEvent{{CardID: c.ID, At: 100, Rating: study.RatingGood}})
+	requireEvents(t, s2, []ReviewEvent{
+		{CardID: c.ID, At: 100, Rating: study.RatingGood},
+		{CardID: c.ID, At: 100, Rating: study.RatingHard, Practice: "mistakes"},
+	})
 }
 
 func TestFailedReviewRecordsNoEvent(t *testing.T) {
@@ -206,4 +212,58 @@ func TestReviewRollsBackWhenEventInsertFails(t *testing.T) {
 		}
 	}
 	t.Fatal("created card missing from list")
+}
+
+func TestPracticeRecordsEventWithoutScheduleChange(t *testing.T) {
+	s := openTestStore(t)
+	s.now = func() int64 { return 700 }
+	c, err := s.Create(study.Card{Term: "x", Translation: "y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.Practice(c.ID, study.RatingHard, "weak")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ReviewEvent{CardID: c.ID, At: 700, Rating: study.RatingHard, Practice: "weak"}
+	if e != want {
+		t.Fatalf("practice event = %+v, want %+v", e, want)
+	}
+	requireEvents(t, s, []ReviewEvent{want})
+	cards, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stored := range cards {
+		if stored.ID == c.ID && stored != c {
+			t.Fatalf("practice changed the card: %+v, want %+v", stored, c)
+		}
+	}
+	if _, err := s.Review(c.ID, study.RatingGood); err != nil {
+		t.Fatal(err)
+	}
+	requireEvents(t, s, []ReviewEvent{want, {CardID: c.ID, At: 700, Rating: study.RatingGood}})
+}
+
+func TestPracticeValidation(t *testing.T) {
+	s := openTestStore(t)
+	s.now = func() int64 { return 100 }
+	c, err := s.Create(study.Card{Term: "x", Translation: "y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rating := range []int{0, 5} {
+		if _, err := s.Practice(c.ID, rating, "weak"); err == nil {
+			t.Fatalf("rating %d: want error", rating)
+		}
+	}
+	for _, mode := range []string{"", "bogus", "Weak"} {
+		if _, err := s.Practice(c.ID, study.RatingGood, mode); err == nil {
+			t.Fatalf("mode %q: want error", mode)
+		}
+	}
+	if _, err := s.Practice(999999, study.RatingGood, "weak"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing card: %v, want ErrNotFound", err)
+	}
+	requireEvents(t, s, nil)
 }

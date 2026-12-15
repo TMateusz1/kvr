@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { fmtDue, now } from './time.js';
+import WordStats from './WordStats.vue';
 
 const props = defineProps({
   cards: { type: Array, required: true },
@@ -92,9 +93,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
         <li v-for="c in shown" :key="c.id" class="card-row" :data-id="c.id">
           <div class="card-main">
             <div class="card-terms">
-              <span class="card-term">{{ c.term }}</span>
+              <WordStats class="card-term" :card-id="c.id">{{ c.term }}</WordStats>
               <svg class="icon card-arrow" aria-hidden="true"><use href="#i-chevron"/></svg>
-              <span class="card-translation">{{ c.translation }}</span>
+              <WordStats class="card-translation" :card-id="c.id">{{ c.translation }}</WordStats>
             </div>
             <p v-if="c.notes" class="card-notes">{{ c.notes }}</p>
           </div>
