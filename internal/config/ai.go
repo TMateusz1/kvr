@@ -65,6 +65,8 @@ func (s *Settings) SaveAI(next AI) error {
 	if err := writeConfig(s.ConfigPath, config{DBPath: s.NextPath, AI: next}); err != nil {
 		return err
 	}
+	s.invalidAI = nil
+	s.AIWarning = ""
 	s.AI = next
 	return nil
 }

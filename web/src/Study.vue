@@ -428,9 +428,9 @@ onBeforeUnmount(stopClock);
         </button>
 
         <AiResponse v-if="aiEnabled && active && currentCard"
-                    :key="`${currentCard.id}-${shownLang}-${session.pos}`"
+                    :key="`${currentCard.id}-${shownLang}-${session.pos}-${mode}`"
                     id="ai-hint" class="absolute top-3 right-3" :language="shownLang"
-                    :request="() => api.hint(currentCard.id, shownLang)"
+                    :request="signal => api.hint(currentCard.id, shownLang, signal)"
                     :aria-label="shownLang === 'en' ? 'AI hint in English' : 'AI hint in Polish'">
           <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>Hint
         </AiResponse>

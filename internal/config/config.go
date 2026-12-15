@@ -12,6 +12,8 @@ import (
 
 // Settings describes the resolved configuration exposed over the API.
 type Settings struct {
+	AIWarning  string `json:"aiWarning,omitempty"`
+	invalidAI  *AI    // Preserve the original section when saving only the database path.
 	AI         AI     `json:"ai"`
 	ConfigPath string `json:"configPath"`
 	DBPath     string `json:"dbPath"`
@@ -126,11 +128,15 @@ func Load(override string) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	cfg.AI.normalize()
-	if err := cfg.AI.validate(); err != nil {
-		return Settings{}, fmt.Errorf("invalid AI settings in %s: %w", path, err)
-	}
 	settings := Settings{AI: cfg.AI, ConfigPath: path, DBPath: cfg.DBPath, NextPath: cfg.DBPath}
+	settings.AI.normalize()
+	if err := settings.AI.validate(); err != nil {
+		settings.invalidAI = &cfg.AI
+		settings.AIWarning = "AI disabled: " + err.Error()
+		// Never expose an invalid URL (it may contain credentials) or reuse
+		// the original secret with a fallback endpoint.
+		settings.AI = AI{BaseURL: defaultBaseURL}
+	}
 	if override != "" {
 		settings.DBPath = override
 		settings.Override = true
@@ -146,7 +152,11 @@ func (s *Settings) SavePath(path string, validate func(string) error) error {
 	if err := validate(path); err != nil {
 		return err
 	}
-	if err := writeConfig(s.ConfigPath, config{DBPath: path, AI: s.AI}); err != nil {
+	provider := s.AI
+	if s.invalidAI != nil {
+		provider = *s.invalidAI
+	}
+	if err := writeConfig(s.ConfigPath, config{DBPath: path, AI: provider}); err != nil {
 		return err
 	}
 	s.NextPath = path

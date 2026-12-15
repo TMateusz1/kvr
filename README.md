@@ -40,11 +40,11 @@ Every rating records an event with the card ID, time and rating. Bonus events al
 
 ## Optional AI tools
 
-AI is off by default. In **Settings**, check **Enable AI**, enter your provider's API key and model ID, and save. Use the default OpenAI base URL `https://api.openai.com/v1` or enter an OpenAI-compatible base URL such as `https://openrouter.ai/api/v1`. KVR appends `/chat/completions`. Changing providers requires entering a key again.
+AI is off by default. In **Settings**, check **Enable AI**, enter your provider's API key and model ID, and save. Use the default OpenAI base URL `https://api.openai.com/v1` or enter an OpenAI-compatible base URL such as `https://openrouter.ai/api/v1`. KVR appends `/chat/completions`. Changing providers clears any draft key and requires entering a key again. If the saved AI fields fail validation at startup, KVR keeps study available and shows a warning in Settings.
 
 Only clicking a button marked **AI** sends a request. Saving settings checks the fields locally. Provider charges may apply.
 
-- **Study → Hint** sends both sides of the card for context and asks for a brief definition in the language currently shown. The hint leaves the card and its schedule unchanged.
+- **Study → Hint** sends both sides of the card for context and asks for a brief definition in the language currently shown. KVR rejects long or multiline replies and checks for the exact answer in the hint. Switching modes, languages or cards dismisses the hint and cancels any pending request. A provider may still charge for a request it has already received.
 - **Stats → Summarize mistakes** sends up to 100 current word pairs with the most Again and Hard ratings, plus their rating counts. It covers all time, including practice, regardless of the dashboard filters. The model looks for patterns by part of speech and industry or topic.
 - **Cards → Generate cards** lets you describe a topic and choose 1–30 words. **Generate and add** sends the topic and count, then saves the entire batch together. Check the translations before studying. Generated terms may overlap with cards already in your deck.
 

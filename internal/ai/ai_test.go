@@ -64,13 +64,18 @@ func TestGenerate(t *testing.T) {
 	if err != nil || len(cards) != 1 || cards[0] != (study.Card{Term: "go", Translation: "iść"}) {
 		t.Fatalf("Generate = %+v, %v", cards, err)
 	}
+	fenced := provider(t, func(w http.ResponseWriter, _ *http.Request) { answer(t, w, "```json\n["+one+"]\n```") })
+	if batch, err := Generate(t.Context(), fenced, "travel", 1); err != nil || len(batch) != 1 || batch[0] != cards[0] {
+		t.Fatalf("fenced JSON failed: %v", err)
+	}
 	for name, content := range map[string]string{
-		"invalid":    "unstructured",
-		"incomplete": "[" + one + "]",
-		"missing":    "[" + one + `,{"term":"fly"}]`,
-		"blank":      "[" + one + `,{"term":"fly","translation":" "}]`,
-		"duplicate":  "[" + one + `,{"term":"GO","translation":"jechać"}]`,
-		"multiline":  "[" + one + `,{"term":"a\nb","translation":"c"}]`,
+		"extra prose": "```json\n[" + one + `,{"term":"fly","translation":"lecieć"}]` + "\n```\ncomment",
+		"invalid":     "unstructured",
+		"incomplete":  "[" + one + "]",
+		"missing":     "[" + one + `,{"term":"fly"}]`,
+		"blank":       "[" + one + `,{"term":"fly","translation":" "}]`,
+		"duplicate":   "[" + one + `,{"term":"GO","translation":"jechać"}]`,
+		"multiline":   "[" + one + `,{"term":"a\nb","translation":"c"}]`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := provider(t, func(w http.ResponseWriter, r *http.Request) { answer(t, w, content) })
@@ -117,5 +122,23 @@ func TestDisabledOrIncompleteSettings(t *testing.T) {
 		if _, err := Summary(t.Context(), c, []study.Mistake{{Term: "go", Translation: "iść", Again: 1, Reviews: 1}}); err == nil {
 			t.Error("expected configuration error")
 		}
+	}
+}
+
+func TestHintRejectsSpoilers(t *testing.T) {
+	card := study.Card{Term: "go", Translation: "iść"}
+	for _, tc := range []struct{ lang, reply string }{
+		{"en", "The Polish verb is IŚĆ."},
+		{"pl", "Odpowiedź to “Go”."},
+		{"en", "Definition.\nExample."},
+		{"en", strings.Repeat("a", 301)},
+	} {
+		cfg := provider(t, func(w http.ResponseWriter, _ *http.Request) { answer(t, w, tc.reply) })
+		if got, err := Hint(t.Context(), cfg, card, tc.lang); err == nil || got != "" {
+			t.Fatal("accepted unsuitable hint")
+		}
+	}
+	if containsAnswer("A goal", "go") || !containsAnswer("To PICK   UP!", "pick up") {
+		t.Fatal("word boundary mismatch")
 	}
 }

@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { onBeforeUnmount, ref } from 'vue';
 
 defineOptions({ inheritAttrs: false });
 const props = defineProps({
@@ -7,6 +7,8 @@ const props = defineProps({
   language: { type: String, default: 'en' },
 });
 
+const controller = new AbortController();
+onBeforeUnmount(() => controller.abort());
 const loading = ref(false);
 const text = ref('');
 const error = ref('');
@@ -16,7 +18,7 @@ async function run() {
   loading.value = true;
   error.value = '';
   try {
-    text.value = (await props.request()).text;
+    text.value = (await props.request(controller.signal)).text;
   } catch (e) {
     error.value = e.message;
   } finally {

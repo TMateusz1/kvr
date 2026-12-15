@@ -62,7 +62,15 @@ func complete(ctx context.Context, cfg config.AI, instruction string, data any) 
 		return "", errors.New("could not reach the AI provider")
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return "", errors.New("AI provider denied access. Check the API key and model permissions in Settings")
+	case http.StatusTooManyRequests:
+		return "", errors.New("AI provider rate limit reached (HTTP 429). Try again later")
+	case http.StatusNotFound:
+		return "", errors.New("AI provider returned HTTP 404. Check the base URL and model in Settings")
+	default:
 		return "", fmt.Errorf("AI provider returned HTTP %d", resp.StatusCode)
 	}
 	const limit = 1 << 20

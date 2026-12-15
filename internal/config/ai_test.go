@@ -62,8 +62,43 @@ func TestAIValidationOnLoad(t *testing.T) {
 	if err := os.WriteFile(st.ConfigPath, []byte("[ai]\nenabled = true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(""); err == nil {
-		t.Fatal("incomplete enabled config was accepted")
+	st, err = Load("")
+	if err != nil || st.AI.Enabled || st.AIWarning == "" {
+		t.Fatalf("expected offline study with a warning, got %v, %q", err, st.AIWarning)
+	}
+	if err := st.SaveAI(AI{Enabled: true, Model: "demo", APIKey: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if !st.AI.Enabled || st.AIWarning != "" {
+		t.Fatal("failed to repair AI settings")
+	}
+}
+
+func TestInvalidProviderStaysPrivate(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("XDG_DATA_HOME", root)
+	st, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := AI{Enabled: true, APIKey: "test", Model: "demo", BaseURL: "https://user:password@example.com"}
+	if err := writeConfig(st.ConfigPath, config{DBPath: st.DBPath, AI: bad}); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Load("")
+	if err != nil || st.AI != (AI{BaseURL: defaultBaseURL}) || st.AIWarning == "" {
+		t.Fatal("invalid provider exposed")
+	}
+	if err := st.SaveAI(AI{Enabled: true, Model: "demo"}); err == nil {
+		t.Fatal("reused invalid provider key")
+	}
+	if err := st.SavePath(filepath.Join(root, "other.db"), func(string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadOrCreateConfig(st.ConfigPath)
+	if err != nil || cfg.AI != bad {
+		t.Fatal("database path change lost AI configuration")
 	}
 }
 

@@ -1,14 +1,20 @@
 // Runs between study and practice in the disposable browser smoke database.
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { once } = require('node:events');
 
 module.exports = async function ai(browser, url) {
   const calls = [];
   const replies = ['A brief definition.', 'A short mistake summary.',
     '[{"term":"ledger","translation":"księga"}]'];
+  let pending;
   const provider = http.createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
+    if (pending) {
+      pending(res);
+      return;
+    }
     const content = replies[calls.length];
     calls.push({ path: req.url, auth: req.headers.authorization, ...JSON.parse(raw) });
     res.end(JSON.stringify({ choices: [{ message: { content } }] }));
@@ -29,13 +35,31 @@ module.exports = async function ai(browser, url) {
     assert.equal(await page.locator('.ai-badge').count(), 0);
     await tab('settings');
     await page.check('#ai-enabled');
+    await page.fill('#ai-key', 'previous-provider-key');
     await page.fill('#ai-url', 'http://127.0.0.1:' + provider.address().port + '/v1');
+    assert.equal(await page.inputValue('#ai-key'), '');
     await page.fill('#ai-model', 'test-model');
     await page.fill('#ai-key', 'smoke-key');
     await save();
     await page.reload();
     await page.waitForSelector('#ai-hint');
     assert.equal(calls.length, 0);
+    // Changing study mode should cancel an in-flight hint, including at the provider.
+    let attempts = 0;
+    pending = () => { attempts++; };
+    const started = once(provider, 'request', { signal: AbortSignal.timeout(5000) });
+    await page.locator('#ai-hint').evaluate(button => { button.click(); button.click(); });
+    const [, response] = await started;
+    const cancelled = once(response, 'close', { signal: AbortSignal.timeout(5000) });
+    assert(await page.isDisabled('#ai-hint'));
+    await page.selectOption('#study-mode', 'write');
+    await cancelled;
+    assert.equal(attempts, 1);
+    pending = res => res.writeHead(429).end();
+    await page.click('#ai-hint');
+    await page.getByText(/HTTP 429/).waitFor();
+    assert(await page.isEnabled('#ai-hint'));
+    pending = null;
     await page.click('#ai-hint');
     await page.getByText(replies[0]).waitFor();
     assert.equal(await page.getAttribute('#flashcard', 'aria-pressed'), 'false');

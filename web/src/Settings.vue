@@ -42,6 +42,7 @@ const model = ref(props.settings?.ai?.model || '');
 const baseURL = ref(props.settings?.ai?.baseURL || 'https://api.openai.com/v1');
 const apiKey = ref('');
 const savingAI = ref(false);
+watch(baseURL, () => { apiKey.value = ''; });
 const reuseKey = computed(() => props.settings?.ai?.keySet
   && props.settings.ai.baseURL === baseURL.value.trim().replace(/\/+$/, ''));
 
@@ -114,6 +115,9 @@ async function saveAISettings() {
         <h2 class="panel-title flex items-center gap-2.5">
           <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>AI features
         </h2>
+        <p v-if="settings.aiWarning" role="alert" class="form-error">
+          {{ settings.aiWarning }}. Saving here replaces the invalid AI configuration.
+        </p>
         <label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-semibold">
           <input id="ai-enabled" v-model="enabled" type="checkbox" class="size-4 accent-orange"
                  :disabled="savingAI">
@@ -124,6 +128,15 @@ async function saveAISettings() {
           summaries share words and rating counts, and card generation shares your topic.
         </p>
         <div v-if="enabled" class="mb-4 grid gap-3 sm:grid-cols-2">
+          <div class="field col-span-full flex min-w-0 flex-col gap-1.5">
+            <label for="ai-url">OpenAI-compatible API base URL</label>
+            <input id="ai-url" v-model="baseURL" type="url" required :disabled="savingAI"
+                   autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+            <span class="text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">
+              For OpenRouter use https://openrouter.ai/api/v1. Changing the URL requires entering a key again.
+              KVR stores the key in your local config file.
+            </span>
+          </div>
           <div class="field flex min-w-0 flex-col gap-1.5">
             <label for="ai-model">Model</label>
             <input id="ai-model" v-model="model" type="text" required :disabled="savingAI"
@@ -133,15 +146,6 @@ async function saveAISettings() {
             <label for="ai-key">API key</label>
             <input id="ai-key" v-model="apiKey" type="password" :required="!reuseKey" :disabled="savingAI"
                    autocomplete="new-password" :placeholder="reuseKey ? 'Leave blank to keep saved key' : 'Enter a key for this URL'">
-          </div>
-          <div class="field col-span-full flex min-w-0 flex-col gap-1.5">
-            <label for="ai-url">OpenAI-compatible API base URL</label>
-            <input id="ai-url" v-model="baseURL" type="url" required :disabled="savingAI"
-                   autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
-            <span class="text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">
-              For OpenRouter use https://openrouter.ai/api/v1. Changing the URL requires entering a key again.
-              KVR stores the key in your local config file.
-            </span>
           </div>
         </div>
         <p v-else-if="settings.ai.keySet" class="panel-text">Turning AI off keeps your key in the local config file.</p>

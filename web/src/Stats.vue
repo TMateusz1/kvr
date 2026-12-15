@@ -88,9 +88,13 @@ async function refresh() {
 
 // The API already returns events in chronological order.
 const allEvents = computed(() => (history ? history.value : fetched.value) || []);
-const hasMistakes = computed(() => {
+const mistakeCount = computed(() => {
   const ids = new Set(props.cards.map(c => c.id));
-  return allEvents.value.some(e => e.rating <= 2 && ids.has(e.cardId));
+  const mistakes = new Set();
+  for (const event of allEvents.value) {
+    if (event.rating <= 2 && ids.has(event.cardId)) mistakes.add(event.cardId);
+  }
+  return mistakes.size;
 });
 const sourceEvents = computed(() => allEvents.value.filter(
   (e) => (source.value === 'practice' ? e.practice : !e.practice),
@@ -241,14 +245,19 @@ onBeforeUnmount(stopClock);
         <div class="min-w-[min(100%,260px)] flex-1">
           <h2 class="m-0 text-base">Mistake patterns</h2>
           <p class="mb-0 mt-1 text-sm leading-relaxed text-muted">
-            <template v-if="hasMistakes">
-              Compare word types and topics across up to 100 cards with the most Again and Hard ratings.
-              Includes scheduled reviews and practice across all time periods.
+            <template v-if="mistakeCount">
+              Compare word types and industries across all scheduled reviews and practice.
+              <template v-if="mistakeCount > 100">
+                Of {{ mistakeCount }} cards rated Again or Hard, the summary covers the 100 with the most such ratings.
+              </template>
+              <template v-else>
+                Includes {{ mistakeCount }} {{ mistakeCount === 1 ? 'card' : 'cards' }} rated Again or Hard.
+              </template>
             </template>
             <template v-else>Rate a card Again or Hard to unlock an all-time summary.</template>
           </p>
         </div>
-        <AiResponse v-if="hasMistakes" id="ai-summary" :request="api.summary">
+        <AiResponse v-if="mistakeCount" id="ai-summary" :request="api.summary">
           Summarize mistakes
         </AiResponse>
       </div>
