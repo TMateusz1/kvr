@@ -12,7 +12,7 @@ Download the [latest release](https://github.com/TMateusz1/kvr/releases/latest) 
 
 ### Docker Compose
 
-Download [compose.yaml](compose.yaml) and [.env.example](.env.example) into the same directory. Copy the example to `.env`, set `KVR_IMAGE=tmateusz/kvr:v0.4.0` and run the following commands.
+Download [compose.yaml](compose.yaml) and [.env.example](.env.example) into the same directory. Copy the example to `.env`, set `KVR_IMAGE=tmateusz/kvr:v0.4.1` and run the following commands.
 
 ```sh
 docker compose pull kvr

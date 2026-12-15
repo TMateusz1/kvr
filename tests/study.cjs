@@ -207,13 +207,22 @@ async function practice(browser, url) {
   await page.waitForFunction(() => document.querySelector('#stat-reviews')?.textContent === '1');
   const word = page.locator('.word-table .word-stats');
   await word.waitFor({ state: 'visible' });
-  await word.scrollIntoViewIfNeeded();
-  await word.focus();
+  // Focus before Chromium dispatches the scroll that brought the word into view.
+  await word.evaluate(async el => {
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    el.focus();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   const pop = page.locator('.word-stats-pop');
   await pop.waitFor({ state: 'visible' });
   assert.equal(await pop.locator('.ws-section').count(), 2);
   assert.equal(await pop.locator('.ws-section').last().locator('.ws-pct').nth(2).textContent(), '100.00%');
   await key('Escape');
+  await pop.waitFor({ state: 'hidden' });
+  await word.blur();
+  await word.focus();
+  await pop.waitFor({ state: 'visible' });
+  await page.evaluate(() => window.scrollTo(0, 0));
   await pop.waitFor({ state: 'hidden' });
   assert.deepEqual(errors, []);
 }

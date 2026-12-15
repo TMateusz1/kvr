@@ -20,12 +20,14 @@ const pop = ref(null);
 const open = ref(false);
 const pos = ref({ left: '0px', top: '0px' });
 let touchPinned = false;
+let anchorRect;
 
 function place() {
   const anchor = wrapper.value;
   const panel = pop.value;
   if (!anchor || !panel) return;
   const a = anchor.getBoundingClientRect();
+  anchorRect = a;
   const p = panel.getBoundingClientRect();
   const gap = 8;
   const edge = 8;
@@ -80,6 +82,9 @@ function onDocKeydown(e) {
 }
 function onScroll(e) {
   if (pop.value?.contains(e.target)) return;
+  // Focus can open the tooltip after scrolling but before the scroll event.
+  const current = wrapper.value?.getBoundingClientRect();
+  if (current && anchorRect && current.top === anchorRect.top && current.left === anchorRect.left) return;
   hide();
 }
 
