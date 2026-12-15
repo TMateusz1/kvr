@@ -7,12 +7,13 @@ import WordStats from './WordStats.vue';
 
 const props = defineProps({
   aiEnabled: Boolean,
+  deck: { type: Object, required: true },
   cards: { type: Array, required: true },
   active: { type: Boolean, default: false },
   remove: { type: Function, required: true },
 });
 
-const emit = defineEmits(['add', 'edit', 'error', 'generated']);
+const emit = defineEmits(['add', 'edit', 'edit-deck', 'error', 'generated']);
 
 const query = ref('');
 const searchInput = ref(null);
@@ -81,16 +82,30 @@ useEventListener(document, 'keydown', onKeydown);
 
 <template>
   <section id="view-cards" class="min-h-[calc(100vh_-_56px)]" aria-label="Cards" :hidden="!active">
-    <div class="mx-auto max-w-[860px] px-5 pb-20 pt-8">
+    <div class="mx-auto max-w-[860px] px-5 pb-20 pt-5">
+      <div class="mb-5">
+        <div class="flex items-center gap-2">
+          <h1 class="m-0 text-2xl font-bold tracking-tight [overflow-wrap:anywhere]">{{ deck.title }}</h1>
+          <button type="button" class="icon-btn shrink-0" id="edit-deck-btn" aria-label="Edit deck"
+                  title="Edit deck" @click="emit('edit-deck')">
+            <svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg>
+          </button>
+        </div>
+        <p v-if="deck.description" class="mt-1 mb-0 whitespace-pre-wrap text-sm leading-relaxed text-muted [overflow-wrap:anywhere]">{{ deck.description }}</p>
+        <p class="mb-0 mt-2 text-sm text-muted">
+          Each card pairs a <strong class="text-ink">key</strong> with a short <strong class="text-ink">value</strong>.
+          Put longer explanations in notes.
+        </p>
+      </div>
       <div class="cards-toolbar mb-5 flex items-center gap-4">
         <div class="search-box flex min-w-0 h-[42px] flex-1 items-center gap-2.5">
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
           <input type="search" id="search-input" ref="searchInput" v-model="query" class="h-full min-w-0 flex-1"
-                 placeholder="Search term, translation, notes…" aria-label="Search cards" autocomplete="off">
+                 placeholder="Search keys, values, notes…" aria-label="Search cards" autocomplete="off">
           <kbd>/</kbd>
         </div>
         <span id="cards-count" class="cards-count" role="status">{{ countLabel }}</span>
-        <AiGenerator v-if="aiEnabled" @generated="emit('generated', $event)" />
+        <AiGenerator v-if="aiEnabled" :deck="deck" @generated="emit('generated', $event)" />
       </div>
       <ul id="cards-list" class="flex list-none flex-col gap-2.5 p-0 m-0" :hidden="shown.length === 0">
         <li v-for="c in shown" :key="c.id" class="card-row flex items-center gap-4" :data-id="c.id">

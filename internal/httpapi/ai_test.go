@@ -25,7 +25,7 @@ func TestAIRequestGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, body := range map[string]string{
-		"hint":     `{"cardId":1,"language":"en"}`,
+		"hint":     `{"cardId":1,"reverse":false}`,
 		"summary":  `{}`,
 		"generate": `{"count":3,"topic":"Accounting"}`,
 	} {
@@ -36,11 +36,13 @@ func TestAIRequestGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireStatus(t, do(t, h, "POST", "/api/ai/summary", `{}`), 200)
-	requireError(t, do(t, h, "POST", "/api/ai/hint", `{"cardId":1,"language":"xx"}`), 400)
-	requireError(t, do(t, h, "POST", "/api/ai/hint", `{"cardId":999,"language":"pl"}`), 404)
+	requireError(t, do(t, h, "POST", "/api/ai/hint", `{"cardId":1,"reverse":"xx"}`), 400)
+	requireError(t, do(t, h, "POST", "/api/ai/hint", `{"cardId":999,"reverse":true}`), 404)
 	for _, body := range []string{`{"count":0,"topic":"math"}`, `{"count":31,"topic":"math"}`, `{"count":2,"topic":" "}`} {
 		requireError(t, do(t, h, "POST", "/api/ai/generate", body), 400)
 	}
+	requireError(t, do(t, h, "POST", "/api/ai/generate", `{"count":3,"deckId":999}`), 404)
+	requireError(t, do(t, h, "POST", "/api/ai/summary", `{"deckId":999}`), 404)
 	if calls.Load() != 0 {
 		t.Fatal("unexpected provider request")
 	}

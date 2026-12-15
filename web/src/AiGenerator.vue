@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { api } from './api';
 
+const props = defineProps({ deck: { type: Object, required: true } });
 const emit = defineEmits(['generated']);
 const dialog = ref(null);
 const form = ref(null);
@@ -11,11 +12,11 @@ const busy = ref(false);
 const error = ref('');
 
 async function generate() {
-  if (busy.value || !form.value.reportValidity() || !topic.value.trim()) return;
+  if (busy.value || !form.value.reportValidity()) return;
   busy.value = true;
   error.value = '';
   try {
-    const cards = await api.generate(topic.value.trim(), count.value);
+    const cards = await api.generate(props.deck.id, topic.value.trim(), count.value);
     emit('generated', cards);
     dialog.value.close();
     topic.value = '';
@@ -39,15 +40,15 @@ async function generate() {
         <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
       </button>
     </div>
-    <p class="panel-text">
-      Add English words and their Polish translations directly to your deck.
+    <p class="panel-text [overflow-wrap:anywhere]">
+      AI uses the title and description of <strong>{{ deck.title }}</strong> to add key–value pairs directly to this deck (up to 80 characters per side).
       Check the new cards for accuracy before studying.
     </p>
     <form ref="form" class="flex flex-col gap-3.5" @submit.prevent>
       <div class="field flex flex-col gap-1.5">
-        <label for="ai-topic">Topic or industry</label>
-        <textarea id="ai-topic" v-model="topic" rows="4" maxlength="1000" required autofocus
-                  :disabled="busy" placeholder="For example, verbs a nurse uses when admitting a patient"></textarea>
+        <label for="ai-topic">Focus <span class="optional-tag">optional</span></label>
+        <textarea id="ai-topic" v-model="topic" rows="4" maxlength="1000" autofocus
+                  :disabled="busy" placeholder="South America only. Country → capital, both in Spanish."></textarea>
       </div>
       <div class="field flex flex-col gap-1.5">
         <label for="ai-count">Number of cards (1–30)</label>
@@ -55,7 +56,7 @@ async function generate() {
       </div>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <button id="ai-generate" type="button" class="btn btn-primary self-end"
-              :disabled="busy || !topic.trim()" @click="generate">
+              :disabled="busy" @click="generate">
         <span role="status">{{ busy ? 'Generating…' : 'Generate and add' }}</span>
         <span class="ai-badge">AI</span>
       </button>

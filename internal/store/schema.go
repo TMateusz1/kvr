@@ -28,22 +28,33 @@ const reviewEventsSchema = `CREATE TABLE review_events (
 )`
 
 var seeds = [][2]string{
-	{"Serendipity", "Szczęśliwy traf"},
-	{"Resilience", "Odporność"},
-	{"Ephemeral", "Przemijający"},
-	{"Ubiquitous", "Wszechobecny"},
-	{"Meticulous", "Skrupulatny"},
-	{"Ambiguous", "Niejednoznaczny"},
-	{"Curiosity", "Ciekawość"},
-	{"Perseverance", "Wytrwałość"},
+	{"Poland", "Warsaw"},
+	{"Japan", "Tokyo"},
+	{"Canada", "Ottawa"},
+	{"Kenya", "Nairobi"},
+	{"Peru", "Lima"},
+	{"Portugal", "Lisbon"},
+	{"Australia", "Canberra"},
+	{"Norway", "Oslo"},
 }
 
 // initSchema applies the pending Goose migrations on every start. Migration 1 is
 // the v3 baseline, so it also adopts databases that only track user_version.
 func (s *Store) initSchema() error {
+	var version int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
 	provider, err := goose.NewProvider(goose.DialectSQLite3, s.db, nil,
 		goose.WithDisableGlobalRegistry(true),
-		goose.WithGoMigrations(goose.NewGoMigration(1, &goose.GoFunc{RunTx: s.baseline}, nil)),
+		goose.WithGoMigrations(
+			goose.NewGoMigration(1, &goose.GoFunc{RunTx: func(ctx context.Context, tx *sql.Tx) error {
+				return s.baseline(ctx, tx, version)
+			}}, nil),
+			goose.NewGoMigration(2, &goose.GoFunc{RunTx: func(ctx context.Context, tx *sql.Tx) error {
+				return addDecks(ctx, tx, version == 0)
+			}}, nil),
+		),
 	)
 	if err != nil {
 		return err
@@ -54,11 +65,7 @@ func (s *Store) initSchema() error {
 
 // baseline builds a fresh v3 collection or upgrades a legacy one. Goose owns the
 // surrounding transaction.
-func (s *Store) baseline(ctx context.Context, tx *sql.Tx) error {
-	var version int
-	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
+func (s *Store) baseline(ctx context.Context, tx *sql.Tx, version int) error {
 	if version == 0 {
 		if _, err := tx.ExecContext(ctx, schema); err != nil {
 			return err
@@ -90,4 +97,35 @@ func (s *Store) baseline(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// addDecks puts all existing cards and events (including those for deleted
+// cards) in one deck. SQLite requires a nullable default when adding a foreign
+// key to a populated table. Backfill it before enforcing NOT NULL.
+func addDecks(ctx context.Context, tx *sql.Tx, fresh bool) error {
+	title, description := "My cards", ""
+	if fresh {
+		title, description = "World capitals", "Countries and their capital cities. Use English names."
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE decks (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		title TEXT NOT NULL,
+		description TEXT NOT NULL
+	)`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO decks (id, title, description) VALUES (?, ?, ?)`,
+		study.DefaultDeckID, title, description); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		ALTER TABLE cards ADD COLUMN deck_id INTEGER REFERENCES decks(id);
+		ALTER TABLE review_events ADD COLUMN deck_id INTEGER REFERENCES decks(id);
+		UPDATE cards SET deck_id = 1;
+		UPDATE review_events SET deck_id = 1;
+		ALTER TABLE cards ALTER COLUMN deck_id SET NOT NULL;
+		ALTER TABLE review_events ALTER COLUMN deck_id SET NOT NULL;
+		PRAGMA user_version=4;
+	`)
+	return err
 }

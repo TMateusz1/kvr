@@ -69,7 +69,7 @@ test('difficultCards ranks Again ratio and labels deleted cards', () => {
   assert.equal(rows[0].term, 'ser');
   assert.equal(rows[0].pct, 67);
   assert.equal(rows[1].deleted, true);
-  assert.equal(rows[1].term, 'Deleted card #2');
+  assert.equal(rows[1].term, 'Removed card #2');
   assert.equal(rows[1].pct, 50);
 });
 
@@ -107,7 +107,7 @@ test('wordRows two-decimal shares, recall counts, deleted labels', () => {
   assert.deepEqual(rows[0].shares, { 1: '33.33', 2: '0.00', 3: '33.33', 4: '33.33' });
   assert.equal(rows[0].recall, '66.67');
   assert.deepEqual(rows[1].shares, { 1: '50.00', 2: '50.00', 3: '0.00', 4: '0.00' });
-  assert.equal(rows[1].term, 'Deleted card #9');
+  assert.equal(rows[1].term, 'Removed card #9');
   assert.equal(rows[1].deleted, true);
   assert.equal(rows[1].recall, '50.00');
   assert.equal(rows[2].recall, '100.00');

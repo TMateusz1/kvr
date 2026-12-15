@@ -12,14 +12,17 @@ async function request(path, method = 'GET', body, signal) {
 }
 
 export const api = {
+  decks: () => request('decks'),
+  createDeck: deck => request('decks', 'POST', deck),
+  updateDeck: (id, deck) => request(`decks/${id}`, 'PUT', deck),
   cards: () => request('cards'),
   stats: () => request('stats'),
   settings: () => request('settings'),
   savePath: dbPath => request('settings', 'PUT', { dbPath }),
   saveAI: settings => request('settings/ai', 'PUT', settings),
-  hint: (cardId, language, signal) => request('ai/hint', 'POST', { cardId, language }, signal),
-  summary: signal => request('ai/summary', 'POST', {}, signal),
-  generate: (topic, count) => request('ai/generate', 'POST', { topic, count }),
+  hint: (cardId, reverse, signal) => request('ai/hint', 'POST', { cardId, reverse }, signal),
+  summary: (deckId, signal) => request('ai/summary', 'POST', { deckId }, signal),
+  generate: (deckId, topic, count) => request('ai/generate', 'POST', { deckId, topic, count }),
   create: card => request('cards', 'POST', card),
   update: (id, card) => request(`cards/${id}`, 'PUT', card),
   remove: id => request(`cards/${id}`, 'DELETE'),

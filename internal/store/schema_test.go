@@ -43,7 +43,7 @@ func makeV2(t *testing.T, path string) {
 	mustExec(t, db, "PRAGMA user_version=2")
 }
 
-func TestMigrateV1ToV3(t *testing.T) {
+func TestMigrateV1ToV4(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
@@ -57,8 +57,8 @@ func TestMigrateV1ToV3(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 
 	var version int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 3 {
-		t.Fatalf("user_version = %d (%v), want 3", version, err)
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 4 {
+		t.Fatalf("user_version = %d (%v), want 4", version, err)
 	}
 	cards, err := s.List()
 	if err != nil {
@@ -87,13 +87,13 @@ func TestMigrateV1ToV3(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ReviewEvent{{CardID: c.ID, At: 5000, Rating: study.RatingGood}}
+	want := []ReviewEvent{{DeckID: 1, CardID: c.ID, At: 5000, Rating: study.RatingGood}}
 	if len(events) != 1 || events[0] != want[0] {
 		t.Fatalf("events = %+v, want %+v", events, want)
 	}
 }
 
-func TestMigrateV2ToV3(t *testing.T) {
+func TestMigrateV2ToV4(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
@@ -107,8 +107,8 @@ func TestMigrateV2ToV3(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 
 	var version int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 3 {
-		t.Fatalf("user_version = %d (%v), want 3", version, err)
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 4 {
+		t.Fatalf("user_version = %d (%v), want 4", version, err)
 	}
 	cards, err := s.List()
 	if err != nil {
@@ -121,15 +121,15 @@ func TestMigrateV2ToV3(t *testing.T) {
 	if c.Term != "old" || c.Translation != "stary" || c.Due != 111 || c.Interval != 3 || c.Ease != 2.5 || c.Reviews != 2 {
 		t.Fatalf("migration changed scheduling: %+v", c)
 	}
-	requireEvents(t, s, []ReviewEvent{{CardID: c.ID, At: 500, Rating: study.RatingGood}})
+	requireEvents(t, s, []ReviewEvent{{DeckID: 1, CardID: c.ID, At: 500, Rating: study.RatingGood}})
 
 	s.now = func() int64 { return 6000 }
 	if _, err := s.Practice(c.ID, study.RatingGood, "all"); err != nil {
 		t.Fatalf("practice after migration: %v", err)
 	}
 	requireEvents(t, s, []ReviewEvent{
-		{CardID: c.ID, At: 500, Rating: study.RatingGood},
-		{CardID: c.ID, At: 6000, Rating: study.RatingGood, Practice: "all"},
+		{DeckID: 1, CardID: c.ID, At: 500, Rating: study.RatingGood},
+		{DeckID: 1, CardID: c.ID, At: 6000, Rating: study.RatingGood, Practice: "all"},
 	})
 }
 
@@ -139,7 +139,16 @@ func TestOpenRejectsIncompatibleSchema(t *testing.T) {
 		mutate func(*testing.T, *sql.DB)
 	}{
 		{"future version", func(t *testing.T, db *sql.DB) {
-			mustExec(t, db, "PRAGMA user_version=4")
+			mustExec(t, db, "PRAGMA user_version=5")
+		}},
+		{"missing deck description", func(t *testing.T, db *sql.DB) {
+			mustExec(t, db, "ALTER TABLE decks DROP COLUMN description")
+		}},
+		{"missing deck on cards", func(t *testing.T, db *sql.DB) {
+			mustExec(t, db, "ALTER TABLE cards DROP COLUMN deck_id")
+		}},
+		{"missing deck on events", func(t *testing.T, db *sql.DB) {
+			mustExec(t, db, "ALTER TABLE review_events DROP COLUMN deck_id")
 		}},
 		{"missing practice column", func(t *testing.T, db *sql.DB) {
 			mustExec(t, db, "ALTER TABLE review_events DROP COLUMN practice")

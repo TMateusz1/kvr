@@ -12,6 +12,7 @@ import (
 )
 
 type cardInput struct {
+	DeckID      int64  `json:"deckId"`
 	Term        string `json:"term"`
 	Translation string `json:"translation"`
 	Notes       string `json:"notes"`
@@ -21,16 +22,16 @@ func (in *cardInput) normalize() error {
 	in.Term = strings.TrimSpace(in.Term)
 	in.Translation = strings.TrimSpace(in.Translation)
 	if in.Term == "" {
-		return errors.New("term is required")
+		return errors.New("key is required")
 	}
 	if in.Translation == "" {
-		return errors.New("translation is required")
+		return errors.New("value is required")
 	}
 	return nil
 }
 
 func (in cardInput) card() study.Card {
-	return study.Card{Term: in.Term, Translation: in.Translation, Notes: in.Notes}
+	return study.Card{DeckID: in.DeckID, Term: in.Term, Translation: in.Translation, Notes: in.Notes}
 }
 
 func (s *server) listCards(w http.ResponseWriter, _ *http.Request) {
@@ -43,7 +44,7 @@ func (s *server) listCards(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *server) createCard(w http.ResponseWriter, r *http.Request) {
-	in, ok := decodeCardInput(w, r)
+	in, ok := s.decodeCardInput(w, r)
 	if !ok {
 		return
 	}
@@ -60,7 +61,7 @@ func (s *server) updateCard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	in, ok := decodeCardInput(w, r)
+	in, ok := s.decodeCardInput(w, r)
 	if !ok {
 		return
 	}
@@ -135,7 +136,7 @@ func (s *server) practiceCard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, e)
 }
 
-func decodeCardInput(w http.ResponseWriter, r *http.Request) (cardInput, bool) {
+func (s *server) decodeCardInput(w http.ResponseWriter, r *http.Request) (cardInput, bool) {
 	var in cardInput
 	if !decodeBody(w, r, &in) {
 		return in, false
@@ -143,6 +144,10 @@ func decodeCardInput(w http.ResponseWriter, r *http.Request) (cardInput, bool) {
 	if err := in.normalize(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return in, false
+	}
+	if in.DeckID != 0 {
+		_, ok := s.loadDeck(w, in.DeckID)
+		return in, ok
 	}
 	return in, true
 }

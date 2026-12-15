@@ -110,7 +110,7 @@ onBeforeUnmount(removeListeners);
         @pointerenter="onPointerEnter" @pointerleave="onPointerLeave"
         @focus="onFocus" @blur="onBlur" @pointerdown="onPointerDown"><slot /><Teleport to="body">
     <div v-if="open" :id="popId" ref="pop" class="word-stats-pop" role="tooltip" :style="pos">
-      <p class="ws-title">Lifetime reviews</p>
+      <p class="ws-title">Reviews in this deck</p>
       <template v-if="hasAny">
         <section class="ws-section">
           <h3 class="ws-head m-0 mb-1.5 flex justify-between gap-3">Scheduled <span class="ws-total">{{ totalLabel(entry.scheduled.total) }}</span></h3>

@@ -124,8 +124,8 @@ async function saveAISettings() {
           Enable AI
         </label>
         <p class="panel-text">
-          Only buttons marked AI send requests to your provider. Hints share both sides of the card,
-          summaries share words and rating counts, and card generation shares your topic.
+          Only buttons marked AI send requests to your provider. Each request includes the deck title and description.
+          Hints share both sides of a card, summaries share card pairs and rating counts, and generation shares your focus.
         </p>
         <div v-if="enabled" class="mb-4 grid gap-3 sm:grid-cols-2">
           <div class="field col-span-full flex min-w-0 flex-col gap-1.5">

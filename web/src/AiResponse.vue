@@ -4,7 +4,6 @@ import { onBeforeUnmount, ref } from 'vue';
 defineOptions({ inheritAttrs: false });
 const props = defineProps({
   request: { type: Function, required: true },
-  language: { type: String, default: 'en' },
 });
 
 const controller = new AbortController();
@@ -37,6 +36,6 @@ async function run() {
   <div v-if="loading || text || error" role="status" class="w-full whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
     <p v-if="error" class="form-error">{{ error }}</p>
     <p v-else-if="loading" class="m-0 text-muted">Waiting for the model…</p>
-    <p v-else class="m-0" :lang="language">{{ text }}</p>
+    <p v-else class="m-0">{{ text }}</p>
   </div>
 </template>

@@ -40,8 +40,8 @@ func TestReviewRecordsEventAtReviewTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireEvents(t, s, []ReviewEvent{
-		{CardID: c.ID, At: 2000, Rating: study.RatingGood},
-		{CardID: c.ID, At: 3000, Rating: study.RatingAgain},
+		{DeckID: 1, CardID: c.ID, At: 2000, Rating: study.RatingGood},
+		{DeckID: 1, CardID: c.ID, At: 3000, Rating: study.RatingAgain},
 	})
 }
 
@@ -68,9 +68,9 @@ func TestEventsChronologicalAcrossCards(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireEvents(t, s, []ReviewEvent{
-		{CardID: a.ID, At: 700, Rating: study.RatingAgain},
-		{CardID: b.ID, At: 900, Rating: study.RatingHard},
-		{CardID: a.ID, At: 900, Rating: study.RatingEasy},
+		{DeckID: 1, CardID: a.ID, At: 700, Rating: study.RatingAgain},
+		{DeckID: 1, CardID: b.ID, At: 900, Rating: study.RatingHard},
+		{DeckID: 1, CardID: a.ID, At: 900, Rating: study.RatingEasy},
 	})
 }
 
@@ -87,7 +87,7 @@ func TestEventsSurviveCardDeletionWithoutText(t *testing.T) {
 	if err := s.Delete(c.ID); err != nil {
 		t.Fatal(err)
 	}
-	requireEvents(t, s, []ReviewEvent{{CardID: c.ID, At: 42, Rating: study.RatingEasy}})
+	requireEvents(t, s, []ReviewEvent{{DeckID: 1, CardID: c.ID, At: 42, Rating: study.RatingEasy}})
 
 	rows, err := s.db.Query("PRAGMA table_info(review_events)")
 	if err != nil {
@@ -107,7 +107,7 @@ func TestEventsSurviveCardDeletionWithoutText(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"id", "card_id", "at", "rating", "practice"}
+	want := []string{"id", "card_id", "at", "rating", "practice", "deck_id"}
 	if len(columns) != len(want) {
 		t.Fatalf("review_events columns = %v, want %v", columns, want)
 	}
@@ -143,8 +143,8 @@ func TestEventsPersistAcrossReopen(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s2.Close() })
 	var version int
-	if err := s2.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 3 {
-		t.Fatalf("user_version after reopen = %d (%v), want 3", version, err)
+	if err := s2.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 4 {
+		t.Fatalf("user_version after reopen = %d (%v), want 4", version, err)
 	}
 	cards, err := s2.List()
 	if err != nil {
@@ -154,8 +154,8 @@ func TestEventsPersistAcrossReopen(t *testing.T) {
 		t.Fatalf("reopen reseeded: %d cards, want 8", len(cards))
 	}
 	requireEvents(t, s2, []ReviewEvent{
-		{CardID: c.ID, At: 100, Rating: study.RatingGood},
-		{CardID: c.ID, At: 100, Rating: study.RatingHard, Practice: "mistakes"},
+		{DeckID: 1, CardID: c.ID, At: 100, Rating: study.RatingGood},
+		{DeckID: 1, CardID: c.ID, At: 100, Rating: study.RatingHard, Practice: "mistakes"},
 	})
 }
 
@@ -225,7 +225,7 @@ func TestPracticeRecordsEventWithoutScheduleChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ReviewEvent{CardID: c.ID, At: 700, Rating: study.RatingHard, Practice: "weak"}
+	want := ReviewEvent{DeckID: 1, CardID: c.ID, At: 700, Rating: study.RatingHard, Practice: "weak"}
 	if e != want {
 		t.Fatalf("practice event = %+v, want %+v", e, want)
 	}
@@ -242,7 +242,7 @@ func TestPracticeRecordsEventWithoutScheduleChange(t *testing.T) {
 	if _, err := s.Review(c.ID, study.RatingGood); err != nil {
 		t.Fatal(err)
 	}
-	requireEvents(t, s, []ReviewEvent{want, {CardID: c.ID, At: 700, Rating: study.RatingGood}})
+	requireEvents(t, s, []ReviewEvent{want, {DeckID: 1, CardID: c.ID, At: 700, Rating: study.RatingGood}})
 }
 
 func TestPracticeValidation(t *testing.T) {
@@ -283,11 +283,11 @@ func TestFrequentMistakes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	words, err := s.FrequentMistakes(t.Context())
+	words, err := s.FrequentMistakes(t.Context(), 1)
 	if err != nil || len(words) != 2 {
 		t.Fatalf("words %v err %v", words, err)
 	}
-	if w := words[0]; w.Term != "Resilience" || w.Again != 1 || w.Hard != 1 || w.Reviews != 3 {
+	if w := words[0]; w.Term != "Japan" || w.Again != 1 || w.Hard != 1 || w.Reviews != 3 {
 		t.Fatalf("unexpected leading word: %+v", w)
 	}
 }

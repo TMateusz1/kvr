@@ -51,8 +51,8 @@ func TestPracticeRecordsEventWithoutScheduleChange(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
 		t.Fatal(err)
 	}
-	if len(raw[0]) != 4 || raw[0]["practice"] != "mistakes" {
-		t.Fatalf("stats event fields = %v, want cardId, at, rating, practice", raw[0])
+	if len(raw[0]) != 5 || raw[0]["practice"] != "mistakes" {
+		t.Fatalf("stats event fields = %v, want cardId, deckId, at, rating, practice", raw[0])
 	}
 }
 

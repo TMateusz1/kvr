@@ -9,9 +9,10 @@ import (
 	"kvr/internal/study"
 )
 
-// ReviewEvent is one durable rating record keyed only by card ID, so events
+// ReviewEvent is one rating in the deck used at review time. Events
 // survive card deletion. Practice is empty for scheduled reviews.
 type ReviewEvent struct {
+	DeckID   int64  `json:"deckId"`
 	CardID   int64  `json:"cardId"`
 	At       int64  `json:"at"`
 	Rating   int    `json:"rating"`
@@ -34,6 +35,7 @@ func (s *Store) Events() ([]ReviewEvent, error) {
 	for _, r := range rows {
 		events = append(events, ReviewEvent{
 			CardID:   r.CardID,
+			DeckID:   r.DeckID,
 			At:       r.At,
 			Rating:   int(r.Rating),
 			Practice: r.Practice,
@@ -52,7 +54,7 @@ func (s *Store) Practice(id int64, rating int, mode string) (ReviewEvent, error)
 		return ReviewEvent{}, fmt.Errorf("invalid practice mode %q", mode)
 	}
 	now := s.now()
-	rows, err := db.New(s.db).InsertPracticeEvent(context.Background(), db.InsertPracticeEventParams{
+	deckID, err := db.New(s.db).InsertPracticeEvent(context.Background(), db.InsertPracticeEventParams{
 		CardID:   id,
 		At:       now,
 		Rating:   int64(rating),
@@ -61,15 +63,12 @@ func (s *Store) Practice(id int64, rating int, mode string) (ReviewEvent, error)
 	if err != nil {
 		return ReviewEvent{}, err
 	}
-	if rows == 0 {
-		return ReviewEvent{}, ErrNotFound
-	}
-	return ReviewEvent{CardID: id, At: now, Rating: rating, Practice: mode}, nil
+	return ReviewEvent{DeckID: deckID, CardID: id, At: now, Rating: rating, Practice: mode}, nil
 }
 
 // FrequentMistakes includes scheduled and practice ratings for current cards.
-func (s *Store) FrequentMistakes(ctx context.Context) ([]study.Mistake, error) {
-	rows, err := db.New(s.db).FrequentMistakes(ctx)
+func (s *Store) FrequentMistakes(ctx context.Context, deckID int64) ([]study.Mistake, error) {
+	rows, err := db.New(s.db).FrequentMistakes(ctx, deckID)
 	if err != nil {
 		return nil, err
 	}

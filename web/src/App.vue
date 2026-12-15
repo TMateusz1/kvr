@@ -1,16 +1,22 @@
 <script setup>
-import { onMounted, provide, ref } from 'vue'
-import { useEventListener } from '@vueuse/core'
+import { computed, onMounted, provide, ref } from 'vue'
+import { useEventListener, useStorage } from '@vueuse/core'
 import { api } from './api'
 import Study from './Study.vue'
 import Cards from './Cards.vue'
 import Stats from './Stats.vue'
 import Settings from './Settings.vue'
+import DeckEditor from './DeckEditor.vue'
 import CardEditor from './CardEditor.vue'
 
 const tabs = { study: 'Study', cards: 'Cards', stats: 'Stats', settings: 'Settings' }
 const view = ref('study')
+const decks = ref([])
+const deckId = useStorage('kvr.deck', 1, undefined, { listenToStorageChanges: false })
+const deck = computed(() => decks.value.find(item => item.id === deckId.value))
+const deckEditor = ref(null)
 const cards = ref([])
+const deckCards = computed(() => cards.value.filter(card => card.deckId === deckId.value))
 const settings = ref(null)
 const editor = ref(null)
 const loadError = ref('')
@@ -34,11 +40,26 @@ async function load() {
   // Stats must never block studying; the Stats tab surfaces its own errors.
   loadStats().catch(() => {})
   try {
-    const [list, config] = await Promise.all([api.cards(), api.settings()])
+    const [list, config, deckList] = await Promise.all([api.cards(), api.settings(), api.decks()])
+    decks.value = deckList
+    if (!deck.value) deckId.value = deckList[0].id
     cards.value = list
     settings.value = config
   } catch (error) {
     loadError.value = error.message
+  }
+}
+
+function saveDeck(saved) {
+  const index = decks.value.findIndex(item => item.id === saved.id)
+  if (index < 0) {
+    decks.value.push(saved)
+    deckId.value = saved.id
+    view.value = 'cards'
+    notify('Deck created')
+  } else {
+    decks.value[index] = saved
+    notify('Deck saved')
   }
 }
 
@@ -59,7 +80,12 @@ function replaceCard(card) {
 }
 async function save(id, input) {
   const card = id == null ? await api.create(input) : await api.update(id, input)
-  notify(id == null ? 'Card added' : 'Changes saved')
+  if (card.deckId === deckId.value) {
+    notify(id == null ? 'Card added' : 'Changes saved')
+  } else {
+    const target = decks.value.find(item => item.id === card.deckId)
+    notify(`Card ${id == null ? 'added' : 'moved'} to ${target.title}`)
+  }
   return replaceCard(card)
 }
 async function remove(id) {
@@ -112,7 +138,7 @@ async function loadStats() {
 }
 async function reviewCard(id, rating) {
   const card = replaceCard(await api.review(id, rating))
-  record({ cardId: id, at: scheduledAt(card), rating })
+  record({ cardId: id, deckId: card.deckId, at: scheduledAt(card), rating })
   return card
 }
 async function practiceCard(id, rating, mode) {
@@ -123,7 +149,7 @@ async function practiceCard(id, rating, mode) {
 // The catch copy keeps rejections handled because only a waiting load reads it.
 const review = (id, rating) => settle(reviewCard(id, rating))
 const practice = (id, rating, mode) => settle(practiceCard(id, rating, mode))
-provide('history', history)
+provide('history', computed(() => history.value.filter(event => event.deckId === deckId.value)))
 provide('practice', practice)
 function shortcut(event) {
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
@@ -193,13 +219,28 @@ onMounted(load)
   </header>
 
   <main v-if="settings" class="relative">
-    <Study :active="view === 'study'" :cards="cards" :ai-enabled="settings.ai?.enabled" :review="review"
+    <div v-if="view !== 'settings'" class="mx-auto flex items-center gap-3 pt-5"
+         :class="view === 'study' ? 'max-w-[710px] px-3.5 sm:px-5' : 'max-w-[860px] px-5'">
+      <div class="control-field flex min-w-0 flex-1 items-center gap-2">
+        <label for="deck-select">Deck</label>
+        <select id="deck-select" v-model="deckId" class="min-w-0 max-w-full truncate" :title="deck.title">
+          <option v-for="item in decks" :key="item.id" :value="item.id">{{ item.title }}</option>
+        </select>
+      </div>
+      <button id="new-deck-btn" type="button" class="btn btn-ghost shrink-0" @keydown.space.stop @click="deckEditor.open()">
+        <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>New deck
+      </button>
+    </div>
+    <DeckEditor ref="deckEditor" @saved="saveDeck" />
+    <Study :key="`study-${deckId}`" :active="view === 'study'" :cards="deckCards" :ai-enabled="settings.ai?.enabled" :review="review"
            @add="openEditor()" @browse="view = 'cards'" @error="report" />
-    <Cards :active="view === 'cards'" :cards="cards" :ai-enabled="settings.ai?.enabled" :remove="remove"
+    <Cards :key="`cards-${deckId}`" :deck="deck" @edit-deck="deckEditor.open(deck)"
+           :active="view === 'cards'" :cards="deckCards" :ai-enabled="settings.ai?.enabled" :remove="remove"
            @generated="addGenerated" @edit="openEditor" @add="openEditor()" @error="report" />
-    <Stats :active="view === 'stats'" :cards="cards" :ai-enabled="settings.ai?.enabled" :load="loadStats" @error="report" />
+    <Stats :key="`stats-${deckId}`" :deck-id="deckId"
+           :active="view === 'stats'" :cards="deckCards" :ai-enabled="settings.ai?.enabled" :load="loadStats" @error="report" />
     <Settings v-if="view === 'settings'" :settings="settings" :save="savePath" :save-ai="saveAI" @error="report" />
-    <CardEditor ref="editor" :save="save" />
+    <CardEditor ref="editor" :decks="decks" :deck-id="deckId" :save="save" />
   </main>
   <main v-else class="state-panel relative flex flex-col items-center gap-3.5 text-center" role="status">
     <p>{{ loadError || 'Loading cards…' }}</p>

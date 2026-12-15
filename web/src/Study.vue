@@ -21,11 +21,11 @@ const history = inject('history', () => ref([]), true);
 const practiceFn = inject('practice');
 
 const PREFS_KEY = 'kvr.study-prefs';
-const direction = ref('en-pl');
+const direction = ref('forward');
 const mode = ref('reveal');
 try {
   const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
-  if (prefs.direction === 'en-pl' || prefs.direction === 'pl-en') direction.value = prefs.direction;
+  if (prefs.direction === 'reverse' || prefs.direction === 'pl-en') direction.value = 'reverse';
   if (prefs.mode === 'reveal' || prefs.mode === 'write') mode.value = prefs.mode;
 } catch { /* corrupted or unavailable storage falls back to defaults */ }
 
@@ -48,14 +48,9 @@ const answerInput = ref(null);
 const normalizeAnswer = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 const isWrite = computed(() => mode.value === 'write');
 // Reverse practice flips the shown direction without touching saved preferences.
-const effectiveDirection = computed(() => {
-  if (session.value && session.value.mode === 'reverse') {
-    return direction.value === 'en-pl' ? 'pl-en' : 'en-pl';
-  }
-  return direction.value;
-});
-const promptOf = (c) => (effectiveDirection.value === 'en-pl' ? c.term : c.translation);
-const answerOf = (c) => (effectiveDirection.value === 'en-pl' ? c.translation : c.term);
+const reversed = computed(() => (direction.value === 'reverse') !== (session.value?.mode === 'reverse'));
+const promptOf = (c) => (reversed.value ? c.translation : c.term);
+const answerOf = (c) => (reversed.value ? c.term : c.translation);
 
 const currentCard = computed(() => {
   const s = session.value;
@@ -68,13 +63,9 @@ const currentCard = computed(() => {
 const prompt = computed(() => (currentCard.value ? promptOf(currentCard.value) : ''));
 const answer = computed(() => (currentCard.value ? answerOf(currentCard.value) : ''));
 const notesText = computed(() => (currentCard.value && currentCard.value.notes) || '');
-const promptLang = computed(() => effectiveDirection.value.slice(0, 2));
-const answerLang = computed(() => effectiveDirection.value.slice(3));
-const shownLang = computed(() => (flipped.value ? answerLang.value : promptLang.value));
-const frontLang = computed(() => (effectiveDirection.value === 'en-pl' ? 'English' : 'Polish'));
-const backLang = computed(() => (effectiveDirection.value === 'en-pl' ? 'Polish' : 'English'));
-const placeholder = computed(() => (effectiveDirection.value === 'en-pl' ? 'Type in Polish…' : 'Type in English…'));
-const flipLabel = computed(() => (flipped.value ? 'Show term' : 'Show answer'));
+const showingValue = computed(() => reversed.value !== flipped.value);
+const frontLabel = computed(() => reversed.value ? 'Value' : 'Key');
+const backLabel = computed(() => reversed.value ? 'Key' : 'Value');
 const cardAriaLabel = computed(() => (flipped.value ? `${answer.value} ${notesText.value}` : prompt.value));
 
 // Endless practice never fills ids, so its ratings count is the only proof a session ran.
@@ -302,7 +293,7 @@ watch(() => props.active, (active) => {
 
 watch([direction, mode], savePrefs);
 
-watch([effectiveDirection, mode], () => {
+watch([reversed, mode], () => {
   resetAttempt();
   nextTick(() => {
     if (currentCard.value && props.active) focusTarget();
@@ -369,13 +360,13 @@ onBeforeUnmount(stopClock);
 <template>
   <section id="view-study" class="relative flex min-h-[calc(100vh_-_56px)] flex-col overflow-hidden"
            aria-label="Study" :hidden="!active">
-    <div class="study-column mx-auto flex w-full max-w-[710px] flex-col gap-[22px] px-5 pb-8 pt-[clamp(22px,4vh,60px)]">
+    <div class="study-column mx-auto flex w-full max-w-[710px] flex-col gap-[22px] px-5 pb-8 pt-5">
       <div class="study-controls flex flex-wrap items-end gap-x-4 gap-y-3">
         <div class="control-field flex flex-col gap-1.5">
           <label for="study-direction">Direction</label>
           <select id="study-direction" v-model="direction" autocomplete="off">
-            <option value="en-pl">English → Polish</option>
-            <option value="pl-en">Polish → English</option>
+            <option value="forward">Key → Value</option>
+            <option value="reverse">Value → Key</option>
           </select>
         </div>
         <div class="control-field flex flex-col gap-1.5">
@@ -416,32 +407,32 @@ onBeforeUnmount(stopClock);
                 :aria-label="cardAriaLabel" @click="flip">
           <span id="flashcard-inner" ref="flashcardInner" class="flashcard-inner relative block h-full min-h-[inherit] w-full">
             <span class="face front absolute inset-0 flex flex-col items-center justify-center gap-3.5">
-              <span class="lang-label">{{ frontLang }}</span>
-              <span id="card-term" class="term" :lang="promptLang"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ prompt }}</WordStats></span>
+              <span class="side-label">{{ frontLabel }}</span>
+              <span id="card-term" class="term"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ prompt }}</WordStats></span>
             </span>
             <span class="face back absolute inset-0 flex flex-col items-center justify-center gap-3.5">
-              <span class="lang-label">{{ backLang }}</span>
-              <span id="card-translation" class="term" :lang="answerLang"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ answer }}</WordStats></span>
+              <span class="side-label">{{ backLabel }}</span>
+              <span id="card-translation" class="term"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ answer }}</WordStats></span>
               <span id="card-notes" class="notes">{{ notesText }}</span>
             </span>
           </span>
         </button>
 
         <AiResponse v-if="aiEnabled && active && currentCard"
-                    :key="`${currentCard.id}-${shownLang}-${session.pos}-${mode}`"
-                    id="ai-hint" class="absolute top-3 right-3" :language="shownLang"
-                    :request="signal => api.hint(currentCard.id, shownLang, signal)"
-                    :aria-label="shownLang === 'en' ? 'AI hint in English' : 'AI hint in Polish'">
+                    :key="`${currentCard.id}-${showingValue}-${session.pos}-${mode}`"
+                    id="ai-hint" class="absolute top-3 right-3"
+                    :request="signal => api.hint(currentCard.id, showingValue, signal)"
+                    aria-label="AI hint">
           <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>Hint
         </AiResponse>
 
         <form id="answer-form" class="answer-form flex flex-col gap-2" :hidden="!isWrite || flipped || !currentCard"
               @submit.prevent="checkAnswer">
-          <label for="answer-input">Type the translation</label>
+          <label for="answer-input">Type the {{ backLabel.toLowerCase() }}</label>
           <div class="answer-row flex gap-2.5">
-            <input type="text" id="answer-input" ref="answerInput" v-model="typed" :lang="answerLang"
+            <input type="text" id="answer-input" ref="answerInput" v-model="typed"
                    class="h-[46px] min-w-0 flex-1"
-                   autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" :placeholder="placeholder">
+                   autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Your answer…">
             <button type="submit" id="answer-check-btn" class="btn btn-primary">
               <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>
               <span>Check</span>
@@ -454,7 +445,7 @@ onBeforeUnmount(stopClock);
         <div class="flex justify-center" :hidden="flipped || isWrite">
           <button type="button" id="flip-btn" class="btn btn-primary" @click="flip">
             <svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg>
-            <span id="flip-label">{{ flipLabel }}</span>
+            <span id="flip-label">Show answer</span>
             <kbd>Space</kbd>
           </button>
         </div>

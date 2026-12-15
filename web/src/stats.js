@@ -216,7 +216,7 @@ export function wordRows(events, cards) {
       for (const rt of RATINGS) shares[rt.value] = percentPrecise(r.ratings[rt.value], r.total);
       return {
         ...r,
-        term: card ? card.term : `Deleted card #${r.id}`,
+        term: card ? card.term : `Removed card #${r.id}`,
         deleted: !card,
         shares,
         recall: percentPrecise(r.ratings[2] + r.ratings[3] + r.ratings[4], r.total),
@@ -244,7 +244,7 @@ export function difficultCards(events, cards, limit = 5) {
       const ratio = r.again / r.total;
       return {
         ...r,
-        term: card ? card.term : `Deleted card #${r.id}`,
+        term: card ? card.term : `Removed card #${r.id}`,
         deleted: !card,
         pct: Math.round(ratio * 100),
         ratio,

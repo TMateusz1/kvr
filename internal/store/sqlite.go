@@ -22,7 +22,7 @@ func validateDBPath(path string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec("PRAGMA user_version=3"); err != nil {
+	if _, err := tx.Exec("PRAGMA user_version=4"); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("%q is not writable: %w", path, err)
 	}
@@ -102,28 +102,38 @@ func prepare(db *sql.DB) error {
 		if err := checkColumns(db, cardColumns, "cards"); err != nil {
 			return err
 		}
-		// An unrelated object with this name would make the v2 migration
-		// silently skip creating the real review history table.
-		var conflicts int
-		if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name = 'review_events' COLLATE NOCASE").Scan(&conflicts); err != nil {
+		if err := checkNameAvailable(db, "review_events"); err != nil {
 			return err
 		}
-		if conflicts != 0 {
-			return fmt.Errorf("database already has an object named review_events")
-		}
-	case 2, 3:
-		if err := checkColumns(db, cardColumns, "cards"); err != nil {
-			return err
-		}
-		eventColumns := reviewEventColumns
-		if version == 2 {
+	case 2, 3, 4:
+		columns, eventColumns := cardColumns, reviewEventColumns
+		switch version {
+		case 2:
 			eventColumns = `id, card_id, at, rating`
+		case 4:
+			columns += ", deck_id"
+			eventColumns += ", deck_id"
+			if err := checkColumns(db, "id, title, description", "decks"); err != nil {
+				return err
+			}
+			var id int64
+			if err := db.QueryRow("SELECT id FROM decks WHERE id = 1").Scan(&id); err != nil {
+				return fmt.Errorf("missing default deck: %w", err)
+			}
+		}
+		if err := checkColumns(db, columns, "cards"); err != nil {
+			return err
 		}
 		if err := checkColumns(db, eventColumns, "review_events"); err != nil {
 			return err
 		}
 	default:
 		return fmt.Errorf("select an empty file or a KVR database")
+	}
+	if version > 0 && version < 4 {
+		if err := checkNameAvailable(db, "decks"); err != nil {
+			return err
+		}
 	}
 	var mode string
 	if err := db.QueryRow("PRAGMA journal_mode=DELETE").Scan(&mode); err != nil {
@@ -145,6 +155,9 @@ func checkGoose(db *sql.DB, version int) error {
 		return err
 	}
 	if tracked == 0 {
+		if version == 4 {
+			return fmt.Errorf("missing database migration history")
+		}
 		return nil
 	}
 	// An index may reuse a table name, so every object with it has to be a table.
@@ -169,10 +182,10 @@ func checkGoose(db *sql.DB, version int) error {
 	if err := db.QueryRow("SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version").Scan(&recorded); err != nil {
 		return err
 	}
-	if recorded > 1 {
+	if recorded > 2 {
 		return fmt.Errorf("database was migrated by a newer KVR release")
 	}
-	if recorded == 1 && version < 3 {
+	if (recorded == 1 && version < 3) || (recorded == 2) != (version == 4) {
 		return fmt.Errorf("database migration history does not match its schema")
 	}
 	return nil
@@ -184,4 +197,16 @@ func checkColumns(db *sql.DB, columns, table string) error {
 		return err
 	}
 	return rows.Close()
+}
+
+// Reject conflicts before switching journal mode or starting migrations.
+func checkNameAvailable(db *sql.DB, name string) error {
+	var conflicts int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name = ? COLLATE NOCASE", name).Scan(&conflicts); err != nil {
+		return err
+	}
+	if conflicts != 0 {
+		return fmt.Errorf("database already has an object named %s", name)
+	}
+	return nil
 }

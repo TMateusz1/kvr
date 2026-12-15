@@ -16,14 +16,14 @@ async function study(browser, url, moonId) {
 
   await page.goto(url);
   await page.waitForSelector('#card-term:not(:empty)');
-  assert.equal(await term.textContent(), 'Serendipity');
+  assert.equal(await term.textContent(), 'Poland');
   await key('Space');
-  assert.equal(await page.textContent('#card-translation'), 'Szczęśliwy traf');
-  await select('direction', 'pl-en');
-  assert.equal(await term.textContent(), 'Szczęśliwy traf');
+  assert.equal(await page.textContent('#card-translation'), 'Warsaw');
+  await select('direction', 'reverse');
+  assert.equal(await term.textContent(), 'Warsaw');
   await key('Space');
   assert(await ratings.isVisible());
-  assert.equal(await page.textContent('#card-translation'), 'Serendipity');
+  assert.equal(await page.textContent('#card-translation'), 'Poland');
 
   await select('mode', 'write');
   await page.click('#flashcard', { force: true });
@@ -31,24 +31,24 @@ async function study(browser, url, moonId) {
   await input.fill('xyz 123');
   await key('Enter');
   assert.equal(await result(), 'incorrect');
-  await select('direction', 'en-pl');
+  await select('direction', 'forward');
   assert.equal(await input.inputValue(), '');
-  await input.fill('  SZCZĘŚLIWY    traf  '.normalize('NFD'));
+  await input.fill('  WARSAW  '.normalize('NFD'));
   await key('Enter');
   assert.equal(await result(), 'correct');
   const cards = await (await page.request.get(url + '/api/cards')).json();
   assert.equal(cards[0].reviews, 0);
   await key('3');
   await input.waitFor();
-  assert.equal(await term.textContent(), 'Resilience');
+  assert.equal(await term.textContent(), 'Japan');
 
-  await select('direction', 'pl-en');
+  await select('direction', 'reverse');
   await page.setViewportSize({ width: 375, height: 740 });
   await page.reload();
   await input.waitFor();
-  assert.equal(await term.textContent(), 'Odporność');
+  assert.equal(await term.textContent(), 'Tokyo');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await input.fill('Resilience');
+  await input.fill('Japan');
   await key('Enter');
   assert.equal(await result(), 'correct');
   await key('1');
@@ -63,7 +63,7 @@ async function study(browser, url, moonId) {
   assert(Array.isArray(events));
   assert.equal(events.length, 4);
   for (const event of events) {
-    assert.deepEqual(Object.keys(event).sort(), ['at', 'cardId', 'rating']);
+    assert.deepEqual(Object.keys(event).sort(), ['at', 'cardId', 'deckId', 'rating']);
     assert(Number.isInteger(event.at));
     assert(Number.isInteger(event.rating) && event.rating >= 1 && event.rating <= 4);
   }
@@ -73,8 +73,8 @@ async function study(browser, url, moonId) {
   assert.deepEqual(events.map(({ cardId, rating }) => ({ cardId, rating })), [
     { cardId: moonId, rating: 3 },
     { cardId: moonId, rating: 1 },
-    { cardId: idOf('Serendipity'), rating: 3 },
-    { cardId: idOf('Resilience'), rating: 1 },
+    { cardId: idOf('Poland'), rating: 3 },
+    { cardId: idOf('Japan'), rating: 1 },
   ]);
   await page.waitForSelector('[data-view="stats"][aria-current="page"]');
   await page.waitForSelector('#stat-reviews', { state: 'visible' });
@@ -110,6 +110,47 @@ async function study(browser, url, moonId) {
   await page.waitForFunction(path => document.querySelector('#set-nextpath').textContent === path, active + '.next');
   assert.equal(await page.textContent('#set-dbpath'), active);
   assert.deepEqual(errors, []);
+}
+
+async function decks(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 375, height: 740 } });
+  page.setDefaultTimeout(5000);
+  const tab = name => page.click('[data-view="' + name + '"]');
+  await page.goto(url);
+  await tab('cards');
+  await page.click('#new-deck-btn');
+  await page.fill('#deck-title-input', 'Chemistry');
+  await page.fill('#deck-description-input', 'Element to symbol');
+  await page.click('#deck-save-btn');
+  await page.getByText('Element to symbol', { exact: true }).waitFor();
+  await page.click('#edit-deck-btn');
+  await page.fill('#deck-title-input', 'Elements');
+  await page.click('#deck-save-btn');
+  await page.waitForFunction(() => document.querySelector('#deck-select').selectedOptions[0].textContent.includes('Elements'));
+  assert.equal(await page.locator('#cards-list .card-term').count(), 0);
+  await page.click('#add-card-btn');
+  await page.fill('#term-input', 'Silver');
+  await page.fill('#translation-input', 'Ag');
+  await page.click('#card-save-btn');
+  await page.locator('#cards-list .card-term').filter({ hasText: 'Silver' }).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.reload();
+  await page.waitForSelector('#card-term:not(:empty)');
+  assert.equal(await page.textContent('#card-term'), 'Silver');
+  await tab('stats');
+  await page.getByText('No activity yet', { exact: true }).waitFor();
+  await tab('cards');
+  await page.locator('[data-action="edit"]').click();
+  await page.selectOption('#card-deck-select', '1');
+  await page.click('#card-save-btn');
+  await page.waitForSelector('#card-dialog', { state: 'hidden' });
+  assert.equal(await page.locator('#cards-list .card-term').count(), 0);
+  await page.selectOption('#deck-select', '1');
+  const moved = page.locator('#cards-list li').filter({ hasText: 'Silver' });
+  await moved.locator('[data-action="delete"]').click();
+  await page.click('#confirm-delete-btn');
+  await moved.waitFor({ state: 'detached' });
+  await page.close();
 }
 
 async function practice(browser, url) {
@@ -183,6 +224,7 @@ async function practice(browser, url) {
     await study(browser, process.argv[2], Number(process.argv[3]));
     await require('./ai.cjs')(browser, process.argv[2]);
     await practice(browser, process.argv[2]);
+    await decks(browser, process.argv[2]);
     console.log('Study browser checks passed');
   } finally {
     await browser.close();

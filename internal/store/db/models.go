@@ -13,6 +13,13 @@ type Card struct {
 	Interval    int64
 	Ease        float64
 	Reviews     int64
+	DeckID      int64
+}
+
+type Deck struct {
+	ID          int64
+	Title       string
+	Description string
 }
 
 type ReviewEvent struct {
@@ -21,4 +28,5 @@ type ReviewEvent struct {
 	At       int64
 	Rating   int64
 	Practice string
+	DeckID   int64
 }

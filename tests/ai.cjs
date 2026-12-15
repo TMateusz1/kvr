@@ -5,8 +5,8 @@ const { once } = require('node:events');
 
 module.exports = async function ai(browser, url) {
   const calls = [];
-  const replies = ['A brief definition.', 'A short mistake summary.',
-    '[{"term":"ledger","translation":"księga"}]'];
+  const replies = ['Think of the city near the Andes.', 'A short mistake summary.',
+    '[{"term":"Gold","translation":"Au"}]'];
   let pending;
   const provider = http.createServer(async (req, res) => {
     let raw = '';
@@ -63,7 +63,7 @@ module.exports = async function ai(browser, url) {
     await page.click('#ai-hint');
     await page.getByText(replies[0]).waitFor();
     assert.equal(await page.getAttribute('#flashcard', 'aria-pressed'), 'false');
-    await page.selectOption('#study-direction', 'pl-en');
+    await page.selectOption('#study-direction', 'reverse');
     await page.getByText(replies[0]).waitFor({ state: 'hidden' });
     await tab('stats');
     await page.waitForSelector('#ai-summary');
@@ -71,16 +71,22 @@ module.exports = async function ai(browser, url) {
     await page.click('#ai-summary');
     await page.getByText(replies[1]).waitFor();
     await tab('cards');
+    await page.click('#new-deck-btn');
+    await page.fill('#deck-title-input', 'Chemistry');
+    await page.fill('#deck-description-input', 'Element to symbol');
+    await page.click('#deck-save-btn');
+    await page.getByText('Element to symbol', { exact: true }).waitFor();
+    const deckId = Number(await page.inputValue('#deck-select'));
     await page.click('#ai-open-generator');
-    await page.fill('#ai-topic', 'Bookkeeping');
     await page.fill('#ai-count', '1');
     assert.equal(calls.length, 2);
     await page.click('#ai-generate');
-    await page.locator('#cards-list .card-term').filter({ hasText: 'ledger' }).waitFor();
+    await page.locator('#cards-list .card-term').filter({ hasText: 'Gold' }).waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     const cards = await (await page.request.get(url + '/api/cards')).json();
-    const added = cards.find(card => card.term === 'ledger');
-    assert.equal(added.translation, 'księga');
+    const added = cards.find(card => card.term === 'Gold');
+    assert.equal(added.translation, 'Au');
+    assert.equal(added.deckId, deckId);
     assert.equal(added.reviews, 0);
     assert((await page.request.delete(url + '/api/cards/' + added.id)).ok());
     await tab('settings');
@@ -90,8 +96,12 @@ module.exports = async function ai(browser, url) {
     assert.equal(await page.locator('.ai-badge').count(), 0);
     assert.equal(calls.length, 3);
     const mistakes = JSON.parse(calls[1].messages[1].content);
-    assert.deepEqual(mistakes.map(word => [word.term, word.again, word.hard]), [['Resilience', 1, 0]]);
-    assert.equal(JSON.parse(calls[2].messages[1].content).topic, 'Bookkeeping');
+    assert.deepEqual(mistakes.cards.map(word => [word.term, word.again, word.hard]), [['Japan', 1, 0]]);
+    assert.equal(mistakes.title, 'World capitals');
+    assert.equal(JSON.parse(calls[0].messages[1].content).title, 'World capitals');
+    assert.deepEqual(JSON.parse(calls[2].messages[1].content), {
+      title: 'Chemistry', description: 'Element to symbol', focus: '',
+    });
     for (const call of calls) {
       assert.equal(call.path, '/v1/chat/completions');
       assert.equal(call.model, 'test-model');

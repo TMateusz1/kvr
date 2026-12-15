@@ -316,7 +316,7 @@ code {
 .flashcard:hover .face { border-color: rgba(255, 255, 255, 0.2); }
 .flashcard:hover .face.back { border-color: rgba(255, 133, 51, 0.4); }
 
-.lang-label {
+.side-label {
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.22em;
@@ -650,16 +650,6 @@ code {
   font-size: 0.82rem;
   font-weight: 650;
   color: var(--muted);
-}
-.lang-tag {
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--orange);
-  background: var(--orange-dim);
-  border-radius: 999px;
-  padding: 2px 8px;
 }
 .optional-tag { font-size: 0.72rem; font-weight: 500; color: var(--faint); }
 
@@ -1088,9 +1078,10 @@ code {
   .card-meta { justify-content: flex-start; }
   .card-actions { margin-left: auto; }
   .cards-toolbar { flex-direction: column; align-items: stretch; gap: 8px; }
+  .search-box { flex: none; }
   .search-box kbd { display: none; }
 
-  /* Word breakdown: each row becomes a two-line grid so all seven columns fit
+  /* Card breakdown: each row becomes a two-line grid so all seven columns fit
      the viewport instead of hiding behind a horizontal scroll. The thead is
      clipped rather than removed so header association survives. */
   .word-table { min-width: 0; table-layout: fixed; }

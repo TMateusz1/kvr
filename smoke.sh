@@ -43,7 +43,7 @@ api "cards/$id" -X PUT -d '{"term":"Moon","translation":"Księżyc"}' | jq -e '.
 api "cards/$id/review" -d '{"rating":3}' | jq -e '.interval==3 and .reviews==1' >/dev/null
 api stats | jq -e --argjson id "$id" '
   length == 1
-  and (.[0] | keys == ["at", "cardId", "rating"])
+  and (.[0] | keys == ["at", "cardId", "deckId", "rating"])
   and .[0].cardId == $id
   and .[0].rating == 3
   and (.[0].at | type == "number")
@@ -81,7 +81,7 @@ api "cards/$id" -X DELETE
 api cards | jq -e 'length==8' >/dev/null
 api stats | jq -e --argjson id "$id" '
   length == 2
-  and all(.[]; .cardId == $id and (keys == ["at", "cardId", "rating"]))
+  and all(.[]; .cardId == $id and (keys == ["at", "cardId", "deckId", "rating"]))
 ' >/dev/null
 if [[ ${KVR_BROWSER:-0} == 1 ]]; then
   node tests/study.cjs "$url" "$id"
@@ -93,7 +93,7 @@ code=$(curl -sS -o "$root/practice.json" -w '%{http_code}' \
   "$url/api/cards/$star/practice" -d '{"rating":2,"practice":"weak"}')
 [[ $code == 200 ]]
 jq -e --argjson id "$star" '
-  keys == ["at", "cardId", "practice", "rating"]
+  keys == ["at", "cardId", "deckId", "practice", "rating"]
   and .cardId == $id
   and .rating == 2
   and .practice == "weak"
@@ -109,7 +109,7 @@ api stats | jq -e --argjson id "$star" --argjson moon "$id" '
   [.[] | select(.cardId == $id)] as $bonus
   | ($bonus | length) == 2
   and [$bonus[].practice] == ["weak", "all"]
-  and all($bonus[]; keys == ["at", "cardId", "practice", "rating"])
+  and all($bonus[]; keys == ["at", "cardId", "deckId", "practice", "rating"])
   and ([.[] | select(.cardId == $moon)] | length) == 2
   and all(.[] | select(.cardId == $moon); has("practice") | not)
 ' >/dev/null

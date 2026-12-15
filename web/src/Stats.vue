@@ -12,6 +12,7 @@ import {
 
 const props = defineProps({
   aiEnabled: Boolean,
+  deckId: { type: Number, required: true },
   cards: { type: Array, required: true },
   active: { type: Boolean, default: false },
   load: { type: Function, required: true },
@@ -196,7 +197,7 @@ const pageWords = computed(() => filteredWords.value.slice(
 ));
 const wordRange = computed(() => {
   const n = filteredWords.value.length;
-  if (!n) return '0 words';
+  if (!n) return '0 cards';
   const from = safeWordPage.value * WORDS_PAGE_SIZE + 1;
   return `${from}–${Math.min(n, from + WORDS_PAGE_SIZE - 1)} of ${n}`;
 });
@@ -240,13 +241,13 @@ onBeforeUnmount(stopClock);
 
 <template>
   <section id="view-stats" class="min-h-[calc(100vh_-_56px)]" aria-label="Stats" :hidden="!active">
-    <div class="mx-auto max-w-[860px] px-5 pb-20 pt-8">
+    <div class="mx-auto max-w-[860px] px-5 pb-20 pt-5">
       <div v-if="aiEnabled && active" class="panel mb-5 flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-[min(100%,260px)] flex-1">
           <h2 class="m-0 text-base">Mistake patterns</h2>
           <p class="mb-0 mt-1 text-sm leading-relaxed text-muted">
             <template v-if="mistakeCount">
-              Compare word types and industries across all scheduled reviews and practice.
+              Find patterns in this deck’s scheduled reviews and practice across all time.
               <template v-if="mistakeCount > 100">
                 Of {{ mistakeCount }} cards rated Again or Hard, the summary covers the 100 with the most such ratings.
               </template>
@@ -257,7 +258,7 @@ onBeforeUnmount(stopClock);
             <template v-else>Rate a card Again or Hard to unlock an all-time summary.</template>
           </p>
         </div>
-        <AiResponse v-if="mistakeCount" id="ai-summary" :request="api.summary">
+        <AiResponse v-if="mistakeCount" id="ai-summary" :request="signal => api.summary(deckId, signal)">
           Summarize mistakes
         </AiResponse>
       </div>
@@ -492,7 +493,7 @@ onBeforeUnmount(stopClock);
 
         <div v-if="hasPeriodEvents" class="panel col-span-full">
           <h2 class="panel-title flex items-center gap-2.5">
-            <svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Word breakdown
+            <svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Card breakdown
             <span class="title-tag">{{ periodLabel }}</span>
           </h2>
           <p class="panel-text">Rating counts and shares for {{ sourceLabel }} reviews, {{ periodLabel }}.</p>
@@ -500,7 +501,7 @@ onBeforeUnmount(stopClock);
             <div class="search-box flex h-[38px] min-w-0 flex-1 items-center gap-2.5">
               <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
               <input id="stats-word-search" v-model="wordQuery" type="search" class="h-full min-w-0 flex-1"
-                     placeholder="Search words…" aria-label="Search words">
+                     placeholder="Search keys…" aria-label="Search keys">
             </div>
             <span class="words-count">{{ wordRange }}</span>
           </div>
@@ -508,7 +509,7 @@ onBeforeUnmount(stopClock);
             <table class="word-table">
               <thead>
                 <tr>
-                  <th scope="col" class="word-col">Word</th>
+                  <th scope="col" class="word-col">Key</th>
                   <th scope="col" class="num-cell">Reviews</th>
                   <th v-for="r in RATINGS" :key="r.value" scope="col"
                       class="num-cell" :class="'tone-' + r.tone">{{ r.name }}</th>
@@ -530,7 +531,7 @@ onBeforeUnmount(stopClock);
               </tbody>
             </table>
           </div>
-          <p v-else class="chart-empty">No words match “{{ wordQuery }}”.</p>
+          <p v-else class="chart-empty">No keys match “{{ wordQuery }}”.</p>
           <div v-if="filteredWords.length > WORDS_PAGE_SIZE" class="mt-3 flex items-center justify-center gap-3.5">
             <button type="button" id="stats-words-prev" class="icon-btn" aria-label="Previous page"
                     :disabled="safeWordPage === 0" @click="wordPage = safeWordPage - 1">

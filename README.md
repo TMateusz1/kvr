@@ -2,7 +2,7 @@
 
 > **AI Slop** · Built with Codex and Qwen. The flashcards are yours to memorize.
 
-KVR is a local English–Polish flashcard app with spaced repetition. Practice in either direction by revealing the answer or typing it from memory.
+KVR is a local key–value flashcard app with spaced repetition. Practice in either direction by revealing the answer or typing it from memory.
 
 ## Quick start
 
@@ -10,12 +10,20 @@ Download and extract the [latest release](https://github.com/TMateusz1/kvr/relea
 
 Run `./kvr` and open http://127.0.0.1:8787 in your browser. Stop with Ctrl+C. The executable contains the whole UI and SQLite engine. No account or network service is required.
 
+## Decks
+
+Choose **New deck** to start a collection. Give it a title and describe the relationship between the two sides. For example, a **Chemistry** deck might use “Element name in English → chemical symbol”. In **Cards**, use the pencil beside the title to edit the deck.
+
+Keep each card to one key and one short value, such as **Iron → Fe**. Put longer definitions and explanations in Notes. To move a card, edit it and choose a different deck. Its schedule follows it. Past ratings stay in the deck where you earned them.
+
+The deck selector controls Cards, Study, bonus practice and Stats. New databases start with **World capitals**. Existing collections appear under **My cards**.
+
 ## Study
 
-Choose **English → Polish** or **Polish → English** and a mode.
+Choose **Key → Value** or **Value → Key** and a mode.
 
 - **Reveal** flips the card on a click or Space.
-- **Write** lets you type your answer and press Enter to check it. Choose **Show answer** to skip. Case and extra whitespace are ignored. Polish accents count.
+- **Write** lets you type your answer and press Enter to check it. Choose **Show answer** to skip. Case and extra whitespace are ignored. Accents and punctuation count.
 
 Rate with **1** Again, **2** Hard, **3** Good or **4** Easy. A scheduled rating updates the review schedule. Both directions share the same review history. This browser remembers your choices.
 
@@ -34,9 +42,9 @@ Bonus ratings still count in your stats and feed the weak and mistakes pools.
 
 ## Stats
 
-Stats shows your review history grouped by the browser's local day. Pick a period of 7, 30 or 90 days or all time. The dashboard separates scheduled reviews from bonus practice, so extra drilling is easy to tell apart from your spaced repetition. Recall is the percentage of ratings other than Again. In Cards, hover or focus a word to see its lifetime counts split into scheduled reviews and bonus practice.
+Stats shows your review history grouped by the browser's local day. Pick a period of 7, 30 or 90 days or all time. The dashboard separates scheduled reviews from bonus practice, so extra drilling is easy to tell apart from your spaced repetition. Recall is the percentage of ratings other than Again. In Cards, hover or focus a key to see its counts in this deck split into scheduled reviews and bonus practice.
 
-Every rating records an event with the card ID, time and rating. Bonus events also carry their practice mode. Events stay after you delete a card and never include its text. Only reviews made after the upgrade to schema version 2 appear. KVR does not invent history for earlier reviews.
+Every rating records an event with the deck ID, card ID, time and rating. Bonus events also carry their practice mode. Events stay after you delete a card and never include its text. Only reviews made after the upgrade to schema version 2 appear. KVR does not invent history for earlier reviews.
 
 ## Optional AI tools
 
@@ -44,9 +52,11 @@ AI is off by default. In **Settings**, check **Enable AI**, enter your provider'
 
 Only clicking a button marked **AI** sends a request. Saving settings checks the fields locally. Provider charges may apply.
 
-- **Study → Hint** sends both sides of the card for context and asks for a brief definition in the language currently shown. KVR rejects long or multiline replies and checks for the exact answer in the hint. Switching modes, languages or cards dismisses the hint and cancels any pending request. A provider may still charge for a request it has already received.
-- **Stats → Summarize mistakes** sends up to 100 current word pairs with the most Again and Hard ratings, plus their rating counts. It covers all time, including practice, regardless of the dashboard filters. The model looks for patterns by part of speech and industry or topic.
-- **Cards → Generate cards** lets you describe a topic and choose 1–30 words. **Generate and add** sends the topic and count, then saves the entire batch together. Check the translations before studying. Generated terms may overlap with cards already in your deck.
+Every AI request includes the deck title and description. Leave private information out of those fields.
+
+- **Study → Hint** sends the visible side and the expected answer. KVR asks for a short clue and checks for the answer in the response. Switching modes, directions, cards or decks dismisses the hint and cancels pending requests. Your provider may still charge for a request it received.
+- **Stats → Summarize mistakes** sends up to 100 current pairs with the most Again and Hard ratings in this deck, plus their counts. It includes practice and all time periods. The model suggests what to revisit and a memory exercise.
+- **Cards → Generate cards** sends a count of 1–30 and an optional focus such as “transition metals”. The deck description tells the model which side is which and what language to use. KVR checks the batch before saving it, including an 80-character limit per side. Review new cards for accuracy and overlap with existing cards.
 
 KVR stores the key in plain text under `[ai]` in the local `config.toml`. Settings shows the file path. Turning AI off hides the tools and retains the key. To erase it, stop KVR and clear `api_key` with `enabled = false`. Protect config backups and keep KVR on a trusted device. Anyone with access to the app can use the configured provider.
 
@@ -132,7 +142,7 @@ db_path = "/Users/me/Google Drive/KVR/flashcards.db"
 
 For temporary selection use `./kvr -db "/absolute/path/cards.db"` or KVR_DB. To change port use `./kvr -addr 127.0.0.1:9090`.
 
-KVR tracks its schema in SQLite user_version and version 3 is current. Every start applies pending migrations with Goose, each one transactional, before the server answers a request. Legacy version 1 and version 2 databases upgrade in place and keep every card, review event and count. Version 3 marks which events came from bonus practice. The eight sample cards are written only into a brand-new database, so an upgraded collection never gains them. Older releases cannot read a newer schema. Back up before upgrading. Stop KVR and copy the closed database file to a safe place.
+KVR tracks its schema in SQLite user_version and version 4 is current. Every start applies pending migrations with Goose, each one transactional, before the server answers a request. Legacy databases from versions 1–3 upgrade in place and keep every card, review event and count. Version 3 marks which events came from bonus practice. Version 4 adds decks to cards and review events. The eight sample cards are written only into a brand-new database, so an upgraded collection never gains them. Older releases cannot read a newer schema. Back up before upgrading. Stop KVR and copy the closed database file to a safe place.
 
 Prefer a local disk. For a synced folder, mark the file available offline and pause sync during use. Run one instance on one machine at a time. Close it and finish syncing before opening elsewhere. Keep separate backups. SQLite locking cannot coordinate independent cloud copies. Avoid streaming and network filesystems. Anyone with local access to the port can read and modify cards and select database paths.
 

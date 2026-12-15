@@ -31,8 +31,8 @@ func TestSeedOnce(t *testing.T) {
 	if len(cards) != 8 {
 		t.Fatalf("seeded %d cards, want 8", len(cards))
 	}
-	if cards[0].Term != "Serendipity" {
-		t.Errorf("first seed = %q, want Serendipity", cards[0].Term)
+	if cards[0].Term != "Poland" {
+		t.Errorf("first seed = %q, want Poland", cards[0].Term)
 	}
 	for _, c := range cards {
 		if c.Translation == "" {

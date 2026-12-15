@@ -98,8 +98,8 @@ func TestListSeededCards(t *testing.T) {
 	if len(cards) != 8 {
 		t.Fatalf("seeded %d cards, want 8", len(cards))
 	}
-	if cards[0].Term != "Serendipity" {
-		t.Fatalf("first seeded term = %q, want Serendipity", cards[0].Term)
+	if cards[0].Term != "Poland" {
+		t.Fatalf("first seeded term = %q, want Poland", cards[0].Term)
 	}
 }
 

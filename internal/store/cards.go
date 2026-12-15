@@ -8,7 +8,7 @@ import (
 	"kvr/internal/study"
 )
 
-// ErrNotFound reports a card ID that no longer exists.
+// ErrNotFound reports a card or deck ID that no longer exists.
 var ErrNotFound = sql.ErrNoRows
 
 const cardColumns = `id, term, translation, notes, due, interval, ease, reviews`
@@ -33,7 +33,11 @@ func (s *Store) Create(c study.Card) (study.Card, error) {
 }
 
 func insertCard(ctx context.Context, q *db.Queries, c study.Card, due int64) (study.Card, error) {
+	if c.DeckID == 0 {
+		c.DeckID = study.DefaultDeckID
+	}
 	r, err := q.CreateCard(ctx, db.CreateCardParams{
+		DeckID:      c.DeckID,
 		Term:        c.Term,
 		Translation: c.Translation,
 		Notes:       c.Notes,
@@ -48,6 +52,7 @@ func insertCard(ctx context.Context, q *db.Queries, c study.Card, due int64) (st
 
 func (s *Store) Update(id int64, c study.Card) (study.Card, error) {
 	r, err := db.New(s.db).UpdateCard(context.Background(), db.UpdateCardParams{
+		DeckID:      c.DeckID,
 		Term:        c.Term,
 		Translation: c.Translation,
 		Notes:       c.Notes,
@@ -94,6 +99,7 @@ func (s *Store) Review(id int64, rating int) (study.Card, error) {
 	}
 	if err := q.InsertReviewEvent(ctx, db.InsertReviewEventParams{
 		CardID: id,
+		DeckID: r.DeckID,
 		At:     now,
 		Rating: int64(rating),
 	}); err != nil {
@@ -108,6 +114,7 @@ func (s *Store) Review(id int64, rating int) (study.Card, error) {
 func cardFromDB(r db.Card) study.Card {
 	return study.Card{
 		ID:          r.ID,
+		DeckID:      r.DeckID,
 		Term:        r.Term,
 		Translation: r.Translation,
 		Notes:       r.Notes,

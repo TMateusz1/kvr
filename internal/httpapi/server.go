@@ -24,6 +24,9 @@ func New(s *store.Store, assets fs.FS) http.Handler {
 	r.Use(guardLocalHost)
 
 	r.Route("/api", func(api chi.Router) {
+		api.Get("/decks", srv.listDecks)
+		api.Post("/decks", srv.saveDeck)
+		api.Put("/decks/{id}", srv.saveDeck)
 		api.Get("/cards", srv.listCards)
 		api.Post("/cards", srv.createCard)
 		api.Put("/cards/{id}", srv.updateCard)

@@ -67,10 +67,10 @@ func TestStatsRecordsReviews(t *testing.T) {
 		if i > 0 && e.At < events[i-1].At {
 			t.Fatalf("events not chronological: %d before %d", events[i-1].At, e.At)
 		}
-		if len(raw[i]) != 3 {
-			t.Fatalf("event %d has %d fields, want cardId, at, rating: %v", i, len(raw[i]), raw[i])
+		if len(raw[i]) != 4 {
+			t.Fatalf("event %d has %d fields, want cardId, deckId, at, rating: %v", i, len(raw[i]), raw[i])
 		}
-		for _, key := range []string{"cardId", "at", "rating"} {
+		for _, key := range []string{"cardId", "deckId", "at", "rating"} {
 			if _, ok := raw[i][key].(float64); !ok {
 				t.Fatalf("event %d field %q is not a JSON number: %v", i, key, raw[i][key])
 			}
