@@ -1,5 +1,5 @@
 // Package httpapi serves the flashcard JSON API and the static web client,
-// restricted to local hosts with same-origin writes.
+// restricted to local and configured hosts with same-origin writes.
 package httpapi
 
 import (
@@ -23,10 +23,16 @@ type server struct {
 }
 
 // New mounts the JSON API and the embedded client on a host-checked router.
-func New(s *store.Store, assets fs.FS) http.Handler {
+func New(s *store.Store, assets fs.FS, allowedHosts ...string) http.Handler {
 	srv := &server{store: s}
 	r := chi.NewRouter()
-	r.Use(guardLocalHost)
+	hosts := proxyHosts{}
+	for _, name := range allowedHosts {
+		if name = strings.TrimSpace(name); name != "" {
+			hosts[strings.ToLower(name)] = true
+		}
+	}
+	r.Use(hosts.guard)
 
 	r.Route("/api", func(api chi.Router) {
 		api.Get("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

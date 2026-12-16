@@ -71,7 +71,7 @@ Save [compose.yaml](compose.yaml) and [.env.example](.env.example) in the same f
 cp .env.example .env
 ```
 
-Open `.env` and uncomment `KVR_IMAGE=tmateusz/kvr:v0.8.1` to use the published image. Then start KVR and read the first-run password from the logs.
+Open `.env` and uncomment `KVR_IMAGE=tmateusz/kvr:v0.8.2` to use the published image. Then start KVR and read the first-run password from the logs.
 
 ```sh
 docker compose pull kvr
@@ -144,6 +144,7 @@ For example, if port 8787 is busy, run `KVR_PORT=9090 ./kvr` or set `KVR_HOST_PO
 | Variable | What it controls | Default |
 | --- | --- | --- |
 | `KVR_ADMIN_PASSWORD` | Initial admin password, 15–128 characters with a strength check | Generated once per database |
+| `KVR_ALLOWED_HOSTS` | Additional reverse proxy hostnames, comma-separated without schemes, ports or wildcards | Empty |
 | `KVR_ADDR` | IP address KVR listens on | `127.0.0.1` locally, `0.0.0.0` inside Compose |
 | `KVR_PORT` | Port KVR listens on | `8787` |
 | `KVR_DB` | Absolute database path. Locks path editing in Settings | Path in `config.toml` or the default above |
@@ -151,6 +152,10 @@ For example, if port 8787 is busy, run `KVR_PORT=9090 ./kvr` or set `KVR_HOST_PO
 | `XDG_DATA_HOME` | Parent directory for native KVR data | `~/.local/share` |
 
 To choose the admin password yourself, set `KVR_ADMIN_PASSWORD` **before the first start**. In `.env`, use single quotes to preserve literal dollar signs. Remove it after setup. Changing it later does not reset the password.
+
+### Reverse proxy
+
+Set `KVR_ALLOWED_HOSTS=study.example.com` and restart KVR. Have the proxy preserve the browser’s Host header (including any nonstandard port) and overwrite `X-Forwarded-Proto` with the incoming scheme. For listed hosts, KVR uses `https` from that header for origin checks and Secure cookies. Keep the upstream on a trusted network and restrict access to the proxy. Anyone who can reach KVR can register.
 
 ### Docker Compose only
 

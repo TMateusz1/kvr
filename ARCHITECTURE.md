@@ -53,7 +53,7 @@ Query SQL lives in `internal/store/sqlc`. `query.sql` holds the named statements
 
 ## HTTP contract
 
-The server accepts loopback hosts and the IP that received the connection. It rejects cross-origin writes. Except for health, login, registration and logout, API requests require a seven-day HttpOnly, SameSite=Strict cookie scoped to /api. TLS requests set Secure. Login and registration share a limit of 30 attempts per minute per server. Requests with bodies use JSON. Errors have an `error` string.
+The server accepts loopback hosts, the IP that received the connection and exact hostnames in `KVR_ALLOWED_HOSTS`. Only listed names honor `X-Forwarded-Proto: https` for origin checks and Secure cookies. It rejects cross-origin writes. Except for health, login, registration and logout, API requests require a seven-day HttpOnly, SameSite=Strict cookie scoped to /api. TLS requests set Secure. Login and registration share a limit of 30 attempts per minute per server. Requests with bodies use JSON. Errors have an `error` string.
 
 | Route | Behavior |
 | --- | --- |

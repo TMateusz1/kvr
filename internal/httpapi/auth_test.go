@@ -126,3 +126,35 @@ func TestSecureCookieAndAttemptLimit(t *testing.T) {
 	}
 	requireError(t, do(t, h, "POST", "/api/login", alice), 429)
 }
+
+func TestProxyLogin(t *testing.T) {
+	s := newTestStore(t)
+	h := httpapi.New(s, fstest.MapFS{}, "study.example", "cards.example")
+	requireStatus(t, do(t, h, "POST", "/api/register", alice), 200)
+	for _, tc := range []struct {
+		host, proto, origin string
+		status              int
+		secure              bool
+	}{
+		{"study.example", "https", "https://study.example", 200, true},
+		{"CARDS.example:8080", "http", "http://cards.example:8080", 200, false},
+		{"study.example.evil", "https", "https://study.example.evil", 403, false},
+		{"study.example", "https", "https://cards.example", 403, false},
+		{"study.example", "https", "http://study.example", 403, false},
+		{"study.example", "https", "https://study.example:444", 403, false},
+		{"localhost", "https", "https://localhost", 403, false},
+	} {
+		t.Run(tc.host+" "+tc.origin, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "http://"+tc.host+"/api/login", strings.NewReader(alice))
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("X-Forwarded-Proto", tc.proto)
+			r.Header.Set("Origin", tc.origin)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			requireStatus(t, w, tc.status)
+			if tc.status == 200 && w.Result().Cookies()[0].Secure != tc.secure {
+				t.Fatal("incorrect Secure cookie flag")
+			}
+		})
+	}
+}

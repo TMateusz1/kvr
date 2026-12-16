@@ -5,6 +5,7 @@ services:
     build: .
     image: ${KVR_IMAGE:-kvr:local}
     environment:
+      KVR_ALLOWED_HOSTS: "${KVR_ALLOWED_HOSTS:-}"
       KVR_ADDR: "${KVR_ADDR:-0.0.0.0}"
       KVR_PORT: "${KVR_PORT:-8787}"
       KVR_ADMIN_PASSWORD: "${KVR_ADMIN_PASSWORD:-}"

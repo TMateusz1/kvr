@@ -56,7 +56,7 @@ func setSession(w http.ResponseWriter, r *http.Request, token string) {
 	if token == "" {
 		age = -1
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/api", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: age})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/api", HttpOnly: true, Secure: r.URL.Scheme == "https", SameSite: http.SameSiteStrictMode, MaxAge: age})
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
