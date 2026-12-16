@@ -17,6 +17,20 @@ async function study(browser, url, moonId) {
   await require('./signin.cjs')(page, url);
   await page.waitForSelector('#card-term:not(:empty)');
   assert.equal(await term.textContent(), 'Poland');
+  await page.click('#study-options-btn');
+  await page.selectOption('#new-card-limit', '0');
+  await key('Escape');
+  await page.waitForSelector('#study-empty');
+  assert.match(await page.innerText('#study-empty-text'), /limit reached/i);
+  await page.click('#study-options-btn');
+  await page.selectOption('#new-card-limit', '3');
+  await key('Escape');
+  // One deleted card was introduced earlier today by smoke.sh.
+  await page.waitForFunction(() => document.querySelector('#progress-count').textContent.includes('of 2'));
+  await page.click('#study-options-btn');
+  await page.selectOption('#new-card-limit', '-1');
+  await key('Escape');
+  await page.focus('#flashcard');
   await key('Space');
   assert.equal(await page.textContent('#card-translation'), 'Warsaw');
   await select('direction', 'reverse');

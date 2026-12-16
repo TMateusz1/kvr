@@ -54,6 +54,7 @@ Choose **Create account** for a separate collection with its own decks and revie
 
 ### Study options
 
+- **Study → Options → New cards per day** sets an account-wide limit in this browser. Choose unlimited (default), reviews only, or a daily number. The first scheduled rating on either side introduces a card. Practice does not use a slot. The limit resets at local midnight.
 - Choose **Mixed** to alternate key and value prompts. Each side has its own schedule. When only one side has reviews left, KVR finishes those reviews.
 - Choose **Listen** to hear the prompt and type its translation. Use **Replay** to hear it again or **Show answer** to skip.
 - Choose **Hands-free** and start playback to hear each prompt, pause for recall, hear the answer and advance through the deck. Playback skips buried and suspended cards and records no ratings.

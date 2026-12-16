@@ -153,6 +153,7 @@ async function saveScheduler(scheduler) {
 }
 
 const history = ref([])
+const historyReady = ref(false)
 // Always the latest unhandled write, and it settles after that write appends
 // its event, so awaiting it means every earlier append is already visible.
 let pending = Promise.resolve()
@@ -185,6 +186,7 @@ async function loadStats() {
     if (pending !== seen) continue
     const server = Array.isArray(list) ? list : []
     history.value = server
+    historyReady.value = true
     return server
   }
 }
@@ -276,7 +278,7 @@ onMounted(load)
       <DailyGoal :user-id="user.id" :events="history" />
     </div>
     <DeckEditor ref="deckEditor" @saved="saveDeck" />
-    <Study v-if="deck" :key="`study-${deckId}`" :active="view === 'study'" :cards="deckCards" :ai-enabled="aiEnabled" :review="review"
+    <Study v-if="deck" :user-id="user.id" :events="history" :history-ready="historyReady" :key="`study-${deckId}`" :active="view === 'study'" :cards="deckCards" :ai-enabled="aiEnabled" :review="review"
            :deck="deck" :suspend="suspendCard" :bury="buryCard"
            @add="openEditor()" @browse="view = 'cards'" @error="report" />
     <Cards v-if="deck" :key="`cards-${deckId}`" :deck="deck" @edit-deck="deckEditor.open(deck)"

@@ -1,6 +1,8 @@
 <script setup>
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { useEventListener } from '@vueuse/core';
+import { allowedCards, introducedToday } from './newCards.js';
+import { startOfDay } from './stats.js';
+import { useEventListener, useStorage } from '@vueuse/core';
 import { fmtDue, now } from './time.js';
 import { dueQueue, practicePool, endlessPick, isActiveCard } from './practice.js';
 import { evaluateAnswer, normalizeAnswer } from './writeMatch.js';
@@ -16,6 +18,9 @@ import PracticeMenu from './PracticeMenu.vue';
 
 const props = defineProps({
   aiEnabled: Boolean,
+  userId: { type: Number, required: true },
+  events: { type: Array, required: true },
+  historyReady: Boolean,
   deck: { type: Object, default: null },
   cards: { type: Array, required: true },
   active: { type: Boolean, default: false },
@@ -172,7 +177,25 @@ const isEndless = computed(() => !!session.value && session.value.mode === 'endl
 
 // Ticks while the tab is active so idle panels notice cards becoming due.
 const clock = ref(now());
-const dueNowCount = computed(() => dueQueue(props.cards, clock.value, direction.value).length);
+const limitOptions = [1, 3, 5, 10, 15, 20, 30, 50, 100];
+const newLimit = useStorage(`kvr.new-limit.${props.userId}`, -1);
+if (![-1, 0, ...limitOptions].includes(newLimit.value)) newLimit.value = -1;
+const today = computed(() => startOfDay(new Date(clock.value * 1000)).getTime() / 1000);
+const introduced = computed(() => introducedToday(props.events, today.value));
+const remaining = computed(() => {
+  if (newLimit.value < 0) return Infinity;
+  return props.historyReady ? Math.max(0, newLimit.value - introduced.value) : 0;
+});
+const scheduledCards = computed(() => {
+  if (remaining.value === Infinity) return props.cards;
+  const eligible = props.cards.filter(c => isEligible(c, clock.value) && dueOf(c) <= clock.value);
+  return allowedCards(eligible, remaining.value);
+});
+const scheduledQueue = computed(() => dueQueue(scheduledCards.value, clock.value, direction.value));
+const dueNowCount = computed(() => scheduledQueue.value.length);
+const deferredNew = computed(() => remaining.value === 0 && props.cards.some(c =>
+  !c.reviews && !c.revReviews && isEligible(c, clock.value) && dueOf(c) <= clock.value));
+
 
 const PRACTICE_LABELS = {
   weak: 'Weak cards',
@@ -236,6 +259,9 @@ const emptyText = computed(() => {
   if (dueNowCount.value > 0) {
     return `${dueNowCount.value} card${dueNowCount.value === 1 ? '' : 's'} came due while you were here. Resume studying or warm up with bonus practice.`;
   }
+  if (deferredNew.value) return props.historyReady
+    ? 'Daily new-card limit reached. Change the limit in Options or continue with bonus practice.'
+    : 'Waiting for review history before introducing new cards.';
   const next = props.cards.filter((c) => isEligible(c, clock.value)).reduce((min, c) => Math.min(min, dueOf(c)), Infinity);
   if (next === Infinity) return 'Nothing is due right now. Every card is suspended or buried.';
   return `Nothing is due right now. Next review ${fmtDue(next)} · ${props.cards.length} card${props.cards.length === 1 ? '' : 's'} in your deck.`;
@@ -284,7 +310,7 @@ function startSession(sessionMode) {
     lastId: null,
   };
   const s = session.value;
-  if (sessionMode === 'due') s.queue = dueQueue(props.cards, t, direction.value);
+  if (sessionMode === 'due') s.queue = [...scheduledQueue.value];
   else if (sessionMode !== 'endless') s.queue = practicePool(sessionMode, props.cards, history.value, t, Math.random, reversed.value).map(({ id }) => ({ id }));
   if (sessionMode === 'endless') pickEndless(null);
   resetAttempt();
@@ -363,11 +389,7 @@ async function rate(rating) {
     s.pos += 1;
     if (s.mode === 'endless') s.lastId = card.id;
     clock.value = now();
-    // Newly due cards outrank bonus practice. Judge by the saved direction,
-    // since the due queue ignores a reverse-practice flip.
-    const newlyDue = props.cards.some((c) => isEligible(c, clock.value)
-      && dueOf(c) <= clock.value);
-    if (s.mode !== 'due' && newlyDue) {
+    if (s.mode !== 'due' && dueNowCount.value) {
       startSession('due');
     } else if (s.mode === 'endless') {
       pickEndless(card.id);
@@ -443,7 +465,7 @@ watch([listening, session, () => props.active, () => currentCard.value?.id, prom
 }, { flush: 'post' });
 
 // A direction change re-schedules the due queue against the other side's dates.
-watch(direction, () => {
+watch([direction, newLimit, () => newLimit.value >= 0 && props.historyReady], () => {
   if (session.value?.mode === 'due') startSession('due');
 });
 
@@ -494,9 +516,17 @@ watch(() => props.cards.map((c) => c.id), (ids, previous) => {
     return;
   }
   if (added.length) {
+    if (s.mode === 'due' && remaining.value !== Infinity) {
+      // A moved card can sort ahead of a previously admitted new card.
+      // Reconcile the entire pending set so the two never share one slot.
+      s.queue.splice(s.pos, s.queue.length, ...scheduledQueue.value);
+      return;
+    }
     if (currentCard.value) {
       const cards = props.cards.filter(c => !knownIds.has(c.id));
-      const extra = s.mode === 'due' ? dueQueue(cards, now(), direction.value) : cards.map(({ id }) => ({ id }));
+      const extra = s.mode === 'due'
+        ? scheduledQueue.value.filter(entry => !knownIds.has(entry.id))
+        : cards.map(({ id }) => ({ id }));
       s.queue.push(...extra);
     }
     else startSession('due');
@@ -554,7 +584,7 @@ onBeforeUnmount(() => {
           <option v-if="ttsOk" value="listen">Listen</option>
           <option v-if="ttsOk" value="hands-free">Hands-free</option>
         </select>
-        <button v-if="!handsFree && (ttsOk || isWrite)" id="study-options-btn" type="button" class="btn btn-ghost ml-auto"
+        <button v-if="!handsFree" :disabled="busy" id="study-options-btn" type="button" class="btn btn-ghost ml-auto"
                 aria-label="Study options" aria-haspopup="dialog" @keydown.space.stop @click="studyOptions.showModal()">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>
@@ -571,6 +601,16 @@ onBeforeUnmount(() => {
             <h2 id="study-options-title">Study options</h2>
             <button type="submit" class="icon-btn" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
           </div>
+          <fieldset class="control-field">
+            <legend>Study limits</legend>
+            <label for="new-card-limit">New cards per day</label>
+            <select id="new-card-limit" v-model="newLimit" class="mt-2">
+              <option :value="-1">Unlimited</option>
+              <option :value="0">Reviews only</option>
+              <option v-for="n in limitOptions" :key="n" :value="n">{{ n }}</option>
+            </select>
+            <p class="mt-2 text-sm text-muted">{{ historyReady ? introduced + ' introduced today across all decks.' : 'Review history unavailable.' }} Both directions share one slot.</p>
+          </fieldset>
           <fieldset v-if="ttsOk">
             <legend>Pronunciation</legend>
             <div v-for="field in voiceFields" :key="field.label" class="control-field flex min-w-0 flex-col gap-2 mb-3">
@@ -614,6 +654,9 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <p v-if="newLimit >= 0 && historyReady" class="text-sm text-muted" id="new-card-progress">
+        {{ introduced }} introduced today · {{ remaining }} new cards left across all decks
+      </p>
       <div id="study-progress" class="flex flex-col gap-2" :hidden="!currentCard">
         <div class="progress-text flex justify-between">
           <span class="inline-flex items-center gap-2">
