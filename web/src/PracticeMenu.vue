@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue';
-import { practicePool } from './practice.js';
+import { isActiveCard, practicePool, SHUFFLE_LIMIT, studyDue } from './practice.js';
 import { startOfDay } from './stats.js';
 import { fmtDue } from './time.js';
 
@@ -8,6 +8,7 @@ const props = defineProps({
   cards: { type: Array, required: true },
   events: { type: Array, required: true },
   nowSeconds: { type: Number, required: true },
+  direction: { type: String, default: 'forward' },
 });
 
 const emit = defineEmits(['start']);
@@ -22,17 +23,23 @@ const MODES = [
   { mode: 'all', label: 'All cards', hint: 'The whole deck', icon: 'i-study' },
 ];
 
+const activeCards = computed(() => props.cards.filter((c) => isActiveCard(c, props.nowSeconds)));
+// Mixed Ahead mirrors startSession at position 0, which draws the forward side.
+const reverse = computed(() => props.direction === 'reverse');
+
 const options = computed(() => MODES.map((m) => {
   if (m.continuous) {
     return {
       ...m,
       badge: '∞',
       voice: 'continuous practice',
-      summary: props.cards.length ? 'Continuous practice, one card at a time' : 'No cards to practice yet',
-      disabled: props.cards.length === 0,
+      summary: activeCards.value.length ? 'Continuous practice, one card at a time' : 'No cards to practice yet',
+      disabled: activeCards.value.length === 0,
     };
   }
-  const count = practicePool(m.mode, props.cards, props.events, props.nowSeconds).length;
+  const count = m.mode === 'random' || m.mode === 'reverse'
+    ? Math.min(activeCards.value.length, SHUFFLE_LIMIT)
+    : practicePool(m.mode, props.cards, props.events, props.nowSeconds, undefined, reverse.value).length;
   const phrase = `${count} card${count === 1 ? '' : 's'}`;
   return {
     ...m,
@@ -52,8 +59,8 @@ const todayRecall = computed(() => {
   return `${Math.round((kept / todayCount.value) * 100)}%`;
 });
 const nextDueText = computed(() => {
-  if (!props.cards.length) return '—';
-  const soonest = props.cards.reduce((min, c) => Math.min(min, c.due), Infinity);
+  if (!activeCards.value.length) return '—';
+  const soonest = activeCards.value.reduce((min, c) => Math.min(min, studyDue(c, props.direction)), Infinity);
   if (soonest <= props.nowSeconds) return 'Due now';
   return fmtDue(soonest);
 });

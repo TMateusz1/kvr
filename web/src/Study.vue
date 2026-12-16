@@ -3,9 +3,9 @@ import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { queueRetry } from './learningSteps.js';
 import { allowedCards, introducedToday } from './newCards.js';
 import { startOfDay } from './stats.js';
-import { useEventListener, useStorage } from '@vueuse/core';
+import { useEventListener, useIntervalFn, useStorage } from '@vueuse/core';
 import { fmtDue, now } from './time.js';
-import { dueQueue, practicePool, endlessPick, isActiveCard } from './practice.js';
+import { dueQueue, practicePool, endlessPick, isActiveCard, studyDue } from './practice.js';
 import { evaluateAnswer, normalizeAnswer } from './writeMatch.js';
 import {
   ttsSupported, speak, stopSpeaking, listVoices, activeVoice,
@@ -97,11 +97,7 @@ const reversed = computed(() => {
 const promptOf = (c) => (reversed.value ? c.translation : c.term);
 const answerOf = (c) => (reversed.value ? c.term : c.translation);
 const isEligible = isActiveCard;
-function dueOf(c) {
-  const reverse = c.revDue ?? c.due;
-  if (direction.value === 'mixed') return Math.min(c.due, reverse);
-  return direction.value === 'reverse' ? reverse : c.due;
-}
+const dueOf = c => studyDue(c, direction.value);
 const feedbackDiff = computed(() => (
   evaluation.value && (feedbackResult.value === 'almost' || feedbackResult.value === 'incorrect')
     ? evaluation.value.diff : []
@@ -459,8 +455,8 @@ async function suspendCard() {
   if (!card || !props.suspend || busy.value) return;
   busy.value = true;
   try {
+    // The queue watcher handles suspension from either tab.
     await props.suspend(card.id, true);
-    dropFromQueue(card.id);
   } catch (e) {
     emit('error', e.message);
   } finally {
@@ -490,19 +486,13 @@ watch(flipped, (on) => {
   if (on && autoSpeak.value && ttsOk) speak(answer.value, backLang.value);
 });
 
-let clockTimer = null;
-function stopClock() {
-  if (clockTimer !== null) {
-    clearInterval(clockTimer);
-    clockTimer = null;
-  }
-}
+const { pause: pauseClock, resume: resumeClock } = useIntervalFn(() => { clock.value = now(); }, 30000, { immediate: false });
 
 watch(() => props.active, (active) => {
-  stopClock();
+  pauseClock();
   if (!active) return;
   clock.value = now();
-  clockTimer = setInterval(() => { clock.value = now(); }, 30000);
+  resumeClock();
   if (showEmpty.value && dueNowCount.value > 0) startSession('due');
   if (isWrite.value && !flipped.value && currentCard.value) nextTick(focusTarget);
 }, { immediate: true });
@@ -550,24 +540,30 @@ watch([newLimit, remaining], ([limit, slots], [oldLimit, oldSlots]) => {
   }
 });
 
-watch(() => props.cards.map((c) => c.id), (ids, previous) => {
-  const knownIds = new Set(previous);
-  const present = new Set(ids);
-  const added = ids.filter((id) => !knownIds.has(id));
-  const removed = [...knownIds].filter((id) => !present.has(id));
+// Suspending a card in either tab removes both sides and any pending retries.
+watch(() => new Map(props.cards.map(c => [c.id, c.suspended])), (cards, previous) => {
   const s = session.value;
+  const t = now();
+  const added = props.cards.filter(c => isEligible(c, t) &&
+    (!previous.has(c.id) || (s?.mode === 'due' && previous.get(c.id))));
   if (!s) {
     if (added.length) startSession('due');
     return;
   }
-  for (const id of removed) removePending(s, id);
+  const currentId = currentCard.value?.id;
+  for (const [id, suspended] of previous) {
+    if (!suspended && (!cards.has(id) || cards.get(id))) {
+      if (id === currentId) dropFromQueue(id);
+      else removePending(s, id);
+    }
+  }
   if (s.mode === 'endless') {
-    if (s.currentId !== null && !present.has(s.currentId)) pickEndless(s.lastId);
+    if (s.currentId !== null && !cards.has(s.currentId)) pickEndless(s.lastId);
     return;
   }
   if (added.length) {
     if (s.mode === 'due') appendScheduled(s);
-    else if (currentCard.value) s.queue.push(...added.map(id => ({ id })));
+    else if (currentCard.value) s.queue.push(...added.map(({ id }) => ({ id })));
     else startSession('due');
   }
 });
@@ -601,7 +597,6 @@ startSession('due');
 useEventListener(document, 'keydown', onKeydown);
 onBeforeUnmount(() => {
   speechAttempt++;
-  stopClock();
   stopSpeaking();
   stopVoicesWatch();
 });
@@ -839,7 +834,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <PracticeMenu v-if="showEmpty && cards.length" :cards="cards" :events="history"
-                      :now-seconds="clock" @start="startSession"/>
+                      :now-seconds="clock" :direction="direction" @start="startSession"/>
       </div>
 
       <div id="study-summary" class="state-panel flex flex-col items-center gap-3.5 text-center" :hidden="!showSummary">
@@ -867,7 +862,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <PracticeMenu v-if="showSummary && cards.length" :cards="cards" :events="history"
-                      :now-seconds="clock" @start="startSession"/>
+                      :now-seconds="clock" :direction="direction" @start="startSession"/>
       </div>
 
       <MistakeNotebook ref="notebook" class="self-center" :user-id="userId" :deck-id="deck.id"

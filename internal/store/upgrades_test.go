@@ -203,3 +203,47 @@ func TestBulkAction(t *testing.T) {
 		t.Fatalf("deleted card still readable: %v", err)
 	}
 }
+
+func TestBulkActionDuplicateIDs(t *testing.T) {
+	s := openTestStore(t)
+	s.now = func() int64 { return 1000 }
+	col := s.ForUser(1)
+	dest, err := col.CreateDeck("Dest", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := col.Create(study.Card{Term: "a", Translation: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := col.Create(study.Card{Term: "b", Translation: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cards, n, err := col.BulkAction([]int64{b.ID, a.ID, b.ID, 999, a.ID}, "suspend", 0)
+	if err != nil || n != 2 || len(cards) != 2 {
+		t.Fatalf("suspend = %+v, %d, %v, want 2 affected cards", cards, n, err)
+	}
+	if cards[0].ID != b.ID || cards[1].ID != a.ID || !cards[0].Suspended || !cards[1].Suspended {
+		t.Fatalf("suspend = %+v, want b then a, both suspended", cards)
+	}
+
+	cards, n, err = col.BulkAction([]int64{a.ID, b.ID, a.ID}, "move", dest.ID)
+	if err != nil || n != 2 || len(cards) != 2 {
+		t.Fatalf("move = %+v, %d, %v, want 2 affected cards", cards, n, err)
+	}
+	if cards[0].ID != a.ID || cards[1].ID != b.ID || cards[0].DeckID != dest.ID || cards[1].DeckID != dest.ID {
+		t.Fatalf("move = %+v, want a then b, both in deck %d", cards, dest.ID)
+	}
+
+	cards, n, err = col.BulkAction([]int64{a.ID, a.ID, b.ID, b.ID, 999}, "delete", 0)
+	if err != nil || n != 2 || len(cards) != 0 {
+		t.Fatalf("delete = %+v, %d, %v, want 2 affected and no cards", cards, n, err)
+	}
+	for _, id := range []int64{a.ID, b.ID} {
+		if _, err := col.Card(t.Context(), id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("card %d after delete: %v, want ErrNotFound", id, err)
+		}
+	}
+}

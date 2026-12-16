@@ -1,5 +1,6 @@
 <script setup>
-import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, inject, ref, shallowRef, watch } from 'vue';
+import { useIntervalFn } from '@vueuse/core';
 import { MASTERY_LEVELS } from './mastery.js';
 import ReviewForecast from './ReviewForecast.vue';
 import AiResponse from './AiResponse.vue';
@@ -230,22 +231,14 @@ const maturityRows = computed(() => MASTERY_LEVELS.map(m => ({
 
 const top = computed(() => topReviewed(props.cards));
 
-let timer = null;
-function stopClock() {
-  if (timer !== null) {
-    clearInterval(timer);
-    timer = null;
-  }
-}
+const { pause: pauseClock, resume: resumeClock } = useIntervalFn(() => { clock.value = Date.now(); }, 30000, { immediate: false });
 
 watch(() => props.active, (active) => {
-  stopClock();
+  pauseClock();
   if (!active) return;
   refresh();
-  timer = setInterval(() => { clock.value = Date.now(); }, 30000);
+  resumeClock();
 }, { immediate: true });
-
-onBeforeUnmount(stopClock);
 </script>
 
 <template>
@@ -593,7 +586,7 @@ onBeforeUnmount(stopClock);
           <ul class="top-pills m-0 flex list-none flex-wrap gap-2 p-0">
             <li v-for="c in top" :key="c.id" class="inline-flex max-w-full items-center gap-2">
               <span class="stat-list-term"><WordStats :card-id="c.id">{{ c.term }}</WordStats></span>
-              <span class="badge">{{ c.reviews }}×</span>
+              <span class="badge">{{ c.total }}×</span>
             </li>
           </ul>
         </div>

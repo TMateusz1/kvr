@@ -286,8 +286,9 @@ export function maturity(cards) {
 
 export function topReviewed(cards, limit = 5) {
   return cards
-    .filter((c) => c.reviews > 0)
-    .sort((a, b) => b.reviews - a.reviews || a.id - b.id)
+    .map((c) => ({ id: c.id, term: c.term, total: c.reviews + (c.revReviews || 0) }))
+    .filter((c) => c.total > 0)
+    .sort((a, b) => b.total - a.total || a.id - b.id)
     .slice(0, limit);
 }
 

@@ -33,6 +33,20 @@ async function study(browser, url, moonId) {
   await page.focus('#flashcard');
   await key('Space');
   assert.equal(await page.textContent('#card-translation'), 'Warsaw');
+  // Cards-tab suspension must drop the pending entry from the live study queue.
+  await page.click('[data-view="cards"]');
+  await page.fill('#search-input', 'Poland');
+  await page.click('[aria-label="Suspend Poland"]');
+  await page.waitForSelector('[aria-label="Unsuspend Poland"]');
+  await page.click('[data-view="study"]');
+  await page.waitForFunction(() => document.querySelector('#card-term')?.textContent === 'Japan');
+  await page.click('[data-view="cards"]');
+  await page.fill('#search-input', 'Poland');
+  await page.click('[aria-label="Unsuspend Poland"]');
+  await page.waitForSelector('[aria-label="Suspend Poland"]');
+  await page.reload();
+  await page.waitForSelector('#card-term:not(:empty)');
+  assert.equal(await term.textContent(), 'Poland');
   await select('direction', 'reverse');
   assert.equal(await term.textContent(), 'Warsaw');
   await key('Space');
@@ -378,6 +392,71 @@ async function practice(browser, url) {
   assert.deepEqual(errors, []);
 }
 
+async function practiceMenu(browser, url) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const post = async (path, data) => (await page.request.post(url + '/api/' + path, { data })).json();
+  const dueIs = text => page.waitForFunction(t => document.querySelector('#practice-next-due')?.textContent === t, text);
+  const aheadIs = count => page.waitForFunction(n => document.querySelector('[data-practice="ahead"] .practice-count')?.textContent === n, count);
+  const ahead = page.locator('[data-practice="ahead"]');
+
+  await require('./signin.cjs')(page, url);
+  const deck = await post('decks', { title: 'Menu regression' });
+  const comet = await post('cards', { term: 'Comet', translation: 'Kometa', deckId: deck.id });
+  const nebula = await post('cards', { term: 'Nebula', translation: 'Mgławica', deckId: deck.id });
+  // Two Goods push the forward side 8 days out (beyond Ahead); a first reverse
+  // Hard lands 1 day out. Suspending Nebula leaves Comet as the only active card.
+  await post(`cards/${comet.id}/review`, { rating: 3 });
+  await post(`cards/${comet.id}/review`, { rating: 3 });
+  await post(`cards/${comet.id}/review`, { rating: 2, reverse: true });
+  await post(`cards/${nebula.id}/suspend`, { suspended: true });
+
+  await page.reload();
+  await page.selectOption('#deck-select', String(deck.id));
+  await page.waitForSelector('#study-empty');
+  await dueIs('in 8d');
+  await aheadIs('0');
+  assert(await ahead.isDisabled());
+  assert(await page.locator('[data-practice="endless"]').isEnabled());
+
+  await page.selectOption('#study-direction', 'reverse');
+  await dueIs('in 1d');
+  await aheadIs('1');
+  await ahead.click();
+  await page.waitForSelector('#flashcard', { state: 'visible' });
+  assert.equal(await page.textContent('#card-term'), 'Kometa');
+  // Resuming an unrelated card must not extend an in-progress Ahead session.
+  await page.click('[data-view="cards"]');
+  await page.click('[aria-label="Unsuspend Nebula"]');
+  await page.waitForSelector('[aria-label="Suspend Nebula"]');
+  await page.click('[data-view="study"]');
+  assert.match(await page.textContent('#progress-count'), /1 of 1$/);
+  await page.click('[data-view="cards"]');
+  await page.click('[aria-label="Suspend Nebula"]');
+  await page.waitForSelector('[aria-label="Unsuspend Nebula"]');
+  await page.click('[data-view="study"]');
+  await page.click('#stop-practice');
+  await page.waitForSelector('#study-empty');
+
+  await page.selectOption('#study-direction', 'mixed');
+  await dueIs('in 1d');
+  await aheadIs('0');
+
+  await post(`cards/${comet.id}/suspend`, { suspended: true });
+  await page.reload();
+  await page.waitForSelector('#study-empty');
+  await dueIs('—');
+  assert(await page.locator('[data-practice="endless"]').isDisabled());
+  assert(await page.locator('#practice-all-btn').isDisabled());
+  for (const card of [comet, nebula]) {
+    assert((await page.request.delete(`${url}/api/cards/${card.id}`)).ok());
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   try {
@@ -386,6 +465,7 @@ async function practice(browser, url) {
     await require('./ai.cjs')(browser, process.argv[2]);
     await practice(browser, process.argv[2]);
     await decks(browser, process.argv[2]);
+    await practiceMenu(browser, process.argv[2]);
     console.log('Study browser checks passed');
   } finally {
     await browser.close();

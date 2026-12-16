@@ -3,6 +3,7 @@
 // Inputs are never mutated. Callers handle newly due scheduled reviews.
 
 const DAY = 86400;
+export const SHUFFLE_LIMIT = 20;
 
 export function isActiveCard(c, nowSeconds) {
   return !c.suspended && !(c.buriedUntil > nowSeconds);
@@ -10,6 +11,11 @@ export function isActiveCard(c, nowSeconds) {
 
 function dueOf(c, reverse) {
   return reverse ? (c.revDue ?? c.due) : c.due;
+}
+
+export function studyDue(c, direction) {
+  if (direction === 'mixed') return Math.min(c.due, dueOf(c, true));
+  return dueOf(c, direction === 'reverse');
 }
 
 function shuffled(cards, rng) {
@@ -68,8 +74,8 @@ export function practicePool(mode, cards, events, nowSeconds, rng = Math.random,
     case 'weak': return weakCards(active, events).slice(0, 15);
     case 'mistakes': return mistakeCards(active, events, nowSeconds);
     case 'ahead': return upcomingCards(active, nowSeconds, reverse);
-    case 'random': return shuffled(active, rng).slice(0, 20);
-    case 'reverse': return shuffled(active, rng).slice(0, 20);
+    case 'random':
+    case 'reverse': return shuffled(active, rng).slice(0, SHUFFLE_LIMIT);
     case 'all': return [...active].sort((a, b) => dueOf(a, reverse) - dueOf(b, reverse) || a.id - b.id);
     case 'endless': {
       const pick = endlessPick(active, events, nowSeconds, null, rng, reverse);

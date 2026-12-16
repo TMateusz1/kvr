@@ -227,8 +227,9 @@ func (c *Collection) Bury(id int64, until int64) (study.Card, error) {
 }
 
 // BulkAction applies delete, move, suspend or unsuspend to the owned cards in
-// ids in one transaction, skipping missing or foreign IDs. Move requires an
-// owned target deck. Delete returns no cards.
+// ids in one transaction, skipping missing or foreign IDs. Duplicate IDs are
+// applied once, keeping first-occurrence order. Move requires an owned target
+// deck. Delete returns no cards.
 func (c *Collection) BulkAction(ids []int64, action string, targetDeckID int64) ([]study.Card, int, error) {
 	switch action {
 	case "delete", "move", "suspend", "unsuspend":
@@ -249,7 +250,12 @@ func (c *Collection) BulkAction(ids []int64, action string, targetDeckID int64) 
 	}
 	cards := make([]study.Card, 0, len(ids))
 	count := 0
+	seen := make(map[int64]bool, len(ids))
 	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
 		r, err := q.GetCard(ctx, db.GetCardParams{ID: id, OwnerID: c.userID})
 		if errors.Is(err, sql.ErrNoRows) {
 			continue

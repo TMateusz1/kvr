@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewForecast } from '../web/src/forecast.js';
 import { addDays, heatWeeks, heatLevel, dayKey, startOfDay, periodStart, dailyCounts, dailySeries, currentStreak,
-  bestStreak, summarize, difficultCards, maturity, practiceModeRows, wordRows } from '../web/src/stats.js';
+  bestStreak, summarize, difficultCards, maturity, practiceModeRows, wordRows, topReviewed } from '../web/src/stats.js';
 
 const secs = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime() / 1000;
 const ev = (cardId, at, rating) => ({ cardId, at, rating });
@@ -87,6 +87,24 @@ test('maturity buckets at 7/21 days, averages skip fresh cards', () => {
   assert.equal(m.avgEase, '2.50');
   assert.equal(maturity([]).avgInterval, '—');
   assert.equal(maturity([]).avgEase, '—');
+});
+
+test('topReviewed ranks forward+reverse totals, keeps reverse-only cards, ties by id', () => {
+  const cards = [
+    { id: 1, term: 'a', reviews: 3, revReviews: 0 },
+    { id: 2, term: 'b', reviews: 0, revReviews: 4 },
+    { id: 3, term: 'c', reviews: 2, revReviews: 2 },
+    { id: 4, term: 'd', reviews: 0, revReviews: 0 },
+    { id: 5, term: 'e', reviews: 4 },
+    { id: 6, term: 'f', reviews: 1, revReviews: 3 },
+  ];
+  const rows = topReviewed(cards);
+  assert.deepEqual(rows.map((r) => r.id), [2, 3, 5, 6, 1]);
+  assert.deepEqual(rows.map((r) => r.total), [4, 4, 4, 4, 3]);
+  assert.equal(rows[0].term, 'b');
+  assert.deepEqual(topReviewed(cards, 2).map((r) => r.id), [2, 3]);
+  assert.deepEqual(topReviewed([{ id: 7, term: 'g', reviews: 0, revReviews: 0 }]), []);
+  assert.deepEqual(topReviewed([]), []);
 });
 
 test('dailySeries zero-fills quiet days across the DST gap', () => {
