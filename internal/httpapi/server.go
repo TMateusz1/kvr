@@ -17,9 +17,10 @@ import (
 )
 
 type server struct {
-	store      *store.Store
-	collection *store.Collection
-	user       store.User
+	store        *store.Store
+	collection   *store.Collection
+	user         store.User
+	sessionToken string
 }
 
 // New mounts the JSON API and the embedded client on a host-checked router.
@@ -40,6 +41,8 @@ func New(s *store.Store, assets fs.FS, allowedHosts ...string) http.Handler {
 		api.Post("/login", auth.credentials(false))
 		api.Post("/register", auth.credentials(true))
 		api.Post("/logout", srv.logout)
+		api.Get("/registration", srv.registration)
+		api.Put("/password", srv.signedIn(auth.password))
 		api.Get("/me", srv.signedIn((*server).me))
 		api.Get("/decks", srv.signedIn((*server).listDecks))
 		api.Post("/decks", srv.signedIn((*server).saveDeck))
@@ -58,6 +61,7 @@ func New(s *store.Store, assets fs.FS, allowedHosts ...string) http.Handler {
 		api.Get("/settings", srv.adminOnly((*server).getSettings))
 		api.Put("/settings", srv.adminOnly((*server).updateSettings))
 		api.Put("/settings/ai", srv.adminOnly((*server).updateAI))
+		api.Put("/settings/registration", srv.adminOnly(auth.updateRegistration))
 		api.Put("/settings/scheduler", srv.adminOnly((*server).updateScheduler))
 		api.Get("/settings/backup", srv.adminOnly((*server).backupDB))
 		api.Post("/ai/hint", srv.signedIn((*server).hint))
@@ -138,6 +142,33 @@ func (s *server) updateAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.store.Settings())
+}
+
+func (s *server) registration(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, struct {
+		RequireToken bool `json:"requireToken"`
+	}{s.store.Settings().Registration.RequireToken})
+}
+
+func (a *auth) updateRegistration(_ *server, w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		RequireToken *bool  `json:"requireToken"`
+		AppToken     string `json:"appToken"`
+	}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	if in.RequireToken == nil {
+		writeError(w, http.StatusBadRequest, "requireToken is required")
+		return
+	}
+	a.credentialsMu.Lock()
+	defer a.credentialsMu.Unlock()
+	if err := a.store.SetRegistration(config.Registration{RequireToken: *in.RequireToken, AppToken: in.AppToken}); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, a.store.Settings())
 }
 
 func (s *server) updateScheduler(w http.ResponseWriter, r *http.Request) {

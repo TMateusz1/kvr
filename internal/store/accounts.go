@@ -26,11 +26,12 @@ type User struct {
 }
 
 var (
-	usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{3,32}$`)
-	ErrUsername     = errors.New("use 3–32 letters (A–Z), digits, underscores or hyphens")
-	ErrPassword     = errors.New("use a stronger password of 15–128 characters, such as several unrelated words")
-	ErrTaken        = errors.New("username already taken")
-	ErrCredentials  = errors.New("invalid username or password")
+	usernamePattern   = regexp.MustCompile(`^[a-zA-Z0-9_-]{3,32}$`)
+	ErrUsername       = errors.New("use 3–32 letters (A–Z), digits, underscores or hyphens")
+	ErrPassword       = errors.New("use a stronger password of 15–128 characters, such as several unrelated words")
+	ErrTaken          = errors.New("username already taken")
+	ErrSessionExpired = errors.New("session expired")
+	ErrCredentials    = errors.New("invalid username or password")
 )
 
 func randomString(size int) string {
@@ -116,19 +117,59 @@ func (s *Store) Register(username, password string) (User, error) {
 	return u, tx.Commit()
 }
 
+func passwordMatches(hash, password string) bool {
+	_, rest, _ := strings.Cut(hash, "$")
+	salt, _, _ := strings.Cut(rest, "$")
+	return subtle.ConstantTimeCompare([]byte(hash), []byte(derive(password, salt))) == 1
+}
+
 func (s *Store) Login(username, password string) (User, error) {
 	row, err := db.New(s.db).LookupUser(context.Background(), username)
-	hash := row.PasswordHash
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return User{}, err
 	}
 	// Perform the same expensive operation for an unknown account.
-	_, rest, _ := strings.Cut(hash, "$")
-	salt, _, _ := strings.Cut(rest, "$")
-	if subtle.ConstantTimeCompare([]byte(hash), []byte(derive(password, salt))) != 1 {
+	if !passwordMatches(row.PasswordHash, password) {
 		return User{}, ErrCredentials
 	}
 	return User{ID: row.ID, Username: row.Username, Admin: row.Admin == 1}, nil
+}
+
+// ChangePassword hashes outside the transaction to keep SQLite available.
+// The write checks that the verified password and session are still current.
+func (s *Store) ChangePassword(id int64, current, next, keepToken string) error {
+	ctx := context.Background()
+	row, err := db.New(s.db).UserPassword(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !passwordMatches(row.PasswordHash, current) {
+		return ErrCredentials
+	}
+	hash, err := newHash(row.Username, next)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := db.New(tx)
+	tokenHash := digest(keepToken)
+	updated, err := q.UpdatePassword(ctx, db.UpdatePasswordParams{
+		UserID: id, OldHash: row.PasswordHash, NewHash: hash, TokenHash: tokenHash, Expires: s.now(),
+	})
+	if err != nil {
+		return err
+	}
+	if updated == 0 {
+		return ErrSessionExpired
+	}
+	if err := q.DeleteOtherSessions(ctx, db.DeleteOtherSessionsParams{UserID: id, TokenHash: tokenHash}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 const SessionLifetime = 7 * 24 * time.Hour

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
+import SecretInput from './SecretInput.vue';
 import { api } from './api';
 
 const props = defineProps({
@@ -7,6 +8,7 @@ const props = defineProps({
   saveAi: { type: Function, required: true },
   save: { type: Function, required: true },
   saveScheduler: { type: Function, required: true },
+  saveRegistration: { type: Function, required: true },
 });
 const emit = defineEmits(['error']);
 
@@ -82,6 +84,28 @@ async function saveSchedulerChoice() {
     emit('error', err.message);
   } finally {
     savingScheduler.value = false;
+  }
+}
+
+const requireToken = ref(props.settings?.registration?.requireToken || false);
+const appToken = ref('');
+const savingRegistration = ref(false);
+const tokenSet = computed(() => Boolean(props.settings?.registration?.tokenSet));
+watch(
+  () => props.settings?.registration?.requireToken,
+  (value) => { requireToken.value = Boolean(value); },
+);
+
+async function saveRegistrationSettings() {
+  if (savingRegistration.value) return;
+  savingRegistration.value = true;
+  try {
+    await props.saveRegistration({ requireToken: requireToken.value, appToken: requireToken.value ? appToken.value.trim() : '' });
+    appToken.value = '';
+  } catch (err) {
+    emit('error', err.message);
+  } finally {
+    savingRegistration.value = false;
   }
 }
 
@@ -231,6 +255,35 @@ async function saveAISettings() {
         </div>
         <button id="scheduler-save-btn" type="submit" class="btn btn-primary" :disabled="savingScheduler">
           <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Save scheduler
+        </button>
+      </form>
+
+      <form v-if="settings?.registration" class="panel col-span-full" @submit.prevent="saveRegistrationSettings">
+        <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>Registration</h2>
+        <p class="panel-text">
+          Limit new accounts to people who have your shared token. Existing users can still sign in.
+        </p>
+        <div class="mb-4 flex flex-col gap-3">
+          <label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-semibold">
+            <input id="registration-require-token" v-model="requireToken" type="checkbox" class="size-4 accent-orange"
+                   :disabled="savingRegistration">
+            Require APP_TOKEN to create an account
+          </label>
+          <span v-if="!requireToken && tokenSet" class="text-xs text-muted">A token is saved for when you enable registration restrictions.</span>
+          <div v-if="requireToken" class="field flex min-w-0 flex-col gap-1.5">
+            <label for="registration-token">APP_TOKEN</label>
+            <SecretInput id="registration-token" v-model="appToken" label="registration token" :required="!tokenSet"
+                   :disabled="savingRegistration" autocomplete="new-password"
+                   :placeholder="tokenSet ? 'Leave blank to keep saved token' : 'Enter a token to share with new users'" />
+            <span class="text-xs leading-relaxed text-muted">
+              {{ tokenSet
+                ? 'A token is saved and never shown here. Leave blank to keep it, or type a new one to replace it.'
+                : 'Use a long, random token of up to 256 bytes. Share it privately.' }}
+            </span>
+          </div>
+        </div>
+        <button id="registration-save-btn" type="submit" class="btn btn-primary" :disabled="savingRegistration">
+          <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Save registration settings
         </button>
       </form>
 

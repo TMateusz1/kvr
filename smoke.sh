@@ -63,6 +63,8 @@ api cards | jq -e --argjson id "$id" '
   and all(.[]; .id == $id or .reviews == 0)
 ' >/dev/null
 original=$(api settings | jq -er .dbPath)
+api settings/registration -X PUT -d '{"requireToken":true,"appToken":"smoke-invitation"}' |
+  jq -e '.registration == {requireToken:true,tokenSet:true}' >/dev/null
 next="$root/My Drive/review.db"
 select_db() {
   api settings -X PUT -d "$(jq -nc --arg dbPath "$1" '{dbPath:$dbPath}')" | jq -e --arg p "$1" '.nextPath==$p' >/dev/null
@@ -74,6 +76,14 @@ select_db "$next"
 api cards | jq -e 'length==8' >/dev/null
 api stats | jq -e 'length==0' >/dev/null
 select_db "$original"
+api registration | jq -e '. == {requireToken:true}' >/dev/null
+api register -c "$root/guest" -d '{"username":"guest","password":"ocean marble orchid silver","appToken":"smoke-invitation"}' |
+  jq -e '.username=="guest"' >/dev/null
+curl -fsS -b "$root/guest" -H 'Content-Type: application/json' -X PUT "$url/api/password" \
+  -d '{"currentPassword":"ocean marble orchid silver","newPassword":"copper lantern wild saffron"}'
+api login -d '{"username":"guest","password":"copper lantern wild saffron"}' | jq -e '.username=="guest"' >/dev/null
+api settings/registration -X PUT -d '{"requireToken":false}' |
+  jq -e '.registration == {requireToken:false,tokenSet:true}' >/dev/null
 api cards | jq -e 'any(.[]; .term=="Moon" and .reviews==2)' >/dev/null
 api stats | jq -e --argjson id "$id" '
   length == 2

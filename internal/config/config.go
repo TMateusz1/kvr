@@ -13,20 +13,22 @@ import (
 
 // Settings describes the resolved configuration exposed over the API.
 type Settings struct {
-	AIWarning  string `json:"aiWarning,omitempty"`
-	invalidAI  *AI    // Preserve the original section when saving only the database path.
-	AI         AI     `json:"ai"`
-	ConfigPath string `json:"configPath"`
-	DBPath     string `json:"dbPath"`
-	NextPath   string `json:"nextPath"`
-	Override   bool   `json:"override"`
-	Scheduler  string `json:"scheduler"`
+	AIWarning    string       `json:"aiWarning,omitempty"`
+	invalidAI    *AI          // Preserve the original section when saving only the database path.
+	AI           AI           `json:"ai"`
+	ConfigPath   string       `json:"configPath"`
+	DBPath       string       `json:"dbPath"`
+	NextPath     string       `json:"nextPath"`
+	Override     bool         `json:"override"`
+	Scheduler    string       `json:"scheduler"`
+	Registration Registration `json:"registration"`
 }
 
 type config struct {
-	DBPath    string `toml:"db_path"`
-	AI        AI     `toml:"ai"`
-	Scheduler string `toml:"scheduler"`
+	DBPath       string       `toml:"db_path"`
+	AI           AI           `toml:"ai"`
+	Scheduler    string       `toml:"scheduler"`
+	Registration Registration `toml:"registration"`
 }
 
 // normalizeScheduler falls back to SM-2 for empty or unknown values.
@@ -94,6 +96,8 @@ func loadOrCreateConfig(path string) (config, error) {
 		cfg.DBPath = def
 	}
 	cfg.Scheduler = normalizeScheduler(cfg.Scheduler)
+	// A gated config with a blank token stays gated so registration fails closed.
+	cfg.Registration.normalize()
 	return cfg, nil
 }
 
@@ -140,7 +144,7 @@ func Load(override string) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	settings := Settings{AI: cfg.AI, ConfigPath: path, DBPath: cfg.DBPath, NextPath: cfg.DBPath, Scheduler: cfg.Scheduler}
+	settings := Settings{AI: cfg.AI, ConfigPath: path, DBPath: cfg.DBPath, NextPath: cfg.DBPath, Scheduler: cfg.Scheduler, Registration: cfg.Registration}
 	settings.AI.normalize()
 	if err := settings.AI.validate(); err != nil {
 		settings.invalidAI = &cfg.AI
@@ -156,12 +160,13 @@ func Load(override string) (Settings, error) {
 	return settings, nil
 }
 
-// diskAI keeps the original section on disk when the loaded one was invalid.
-func (s *Settings) diskAI() AI {
+// Keep unrelated settings, including an invalid AI section, across saves.
+func (s *Settings) diskConfig() config {
+	ai := s.AI
 	if s.invalidAI != nil {
-		return *s.invalidAI
+		ai = *s.invalidAI
 	}
-	return s.AI
+	return config{DBPath: s.NextPath, AI: ai, Scheduler: s.Scheduler, Registration: s.Registration}
 }
 
 // SavePath validates and records a database filename for the next launch.
@@ -172,7 +177,9 @@ func (s *Settings) SavePath(path string, validate func(string) error) error {
 	if err := validate(path); err != nil {
 		return err
 	}
-	if err := writeConfig(s.ConfigPath, config{DBPath: path, AI: s.diskAI(), Scheduler: s.Scheduler}); err != nil {
+	cfg := s.diskConfig()
+	cfg.DBPath = path
+	if err := writeConfig(s.ConfigPath, cfg); err != nil {
 		return err
 	}
 	s.NextPath = path
@@ -185,7 +192,9 @@ func (s *Settings) SaveScheduler(scheduler string) error {
 	if scheduler != "sm2" && scheduler != "fsrs" {
 		return fmt.Errorf("invalid scheduler %q: must be sm2 or fsrs", scheduler)
 	}
-	if err := writeConfig(s.ConfigPath, config{DBPath: s.NextPath, AI: s.diskAI(), Scheduler: scheduler}); err != nil {
+	cfg := s.diskConfig()
+	cfg.Scheduler = scheduler
+	if err := writeConfig(s.ConfigPath, cfg); err != nil {
 		return err
 	}
 	s.Scheduler = scheduler

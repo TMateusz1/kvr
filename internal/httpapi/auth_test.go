@@ -70,6 +70,7 @@ func TestAccountBoundaries(t *testing.T) {
 		{"GET", "settings", "", 403},
 		{"PUT", "settings", `{}`, 403},
 		{"PUT", "settings/ai", `{}`, 403},
+		{"PUT", "settings/registration", `{}`, 403},
 		{"PUT", "decks/1", `{"title":"mine"}`, 404},
 		{"POST", "cards", `{"term":"x","translation":"y","deckId":1}`, 404},
 		{"PUT", "cards/1", `{"term":"x","translation":"y"}`, 404},

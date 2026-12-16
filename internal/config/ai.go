@@ -62,7 +62,9 @@ func (s *Settings) SaveAI(next AI) error {
 	if err := next.validate(); err != nil {
 		return err
 	}
-	if err := writeConfig(s.ConfigPath, config{DBPath: s.NextPath, AI: next, Scheduler: s.Scheduler}); err != nil {
+	cfg := s.diskConfig()
+	cfg.AI = next
+	if err := writeConfig(s.ConfigPath, cfg); err != nil {
 		return err
 	}
 	s.invalidAI = nil

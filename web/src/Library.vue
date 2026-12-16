@@ -9,6 +9,7 @@ import Stats from './Stats.vue'
 import Settings from './Settings.vue'
 import DeckEditor from './DeckEditor.vue'
 import CardEditor from './CardEditor.vue'
+import PasswordDialog from './PasswordDialog.vue'
 
 const props = defineProps({ user: { type: Object, required: true } })
 const emit = defineEmits(['signed-out'])
@@ -34,6 +35,7 @@ const decks = ref([])
 const deckId = useStorage(`kvr.deck.${props.user.id}`, 0, undefined, { listenToStorageChanges: false })
 const deck = computed(() => decks.value.find(item => item.id === deckId.value))
 const deckEditor = ref(null)
+const passwordDialog = ref(null)
 const cards = ref([])
 const deckCards = computed(() => cards.value.filter(card => card.deckId === deckId.value))
 const settings = ref(null)
@@ -152,6 +154,11 @@ async function saveScheduler(scheduler) {
   notify(`Scheduler updated to ${scheduler.toUpperCase()}`)
 }
 
+async function saveRegistration(options) {
+  settings.value = await api.saveRegistration(options)
+  notify('Registration settings saved')
+}
+
 const history = ref([])
 const historyReady = ref(false)
 // Always the latest unhandled write, and it settles after that write appends
@@ -246,12 +253,12 @@ onMounted(load)
                 :disabled="!ready || !deck" @click="openEditor()">
           <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add card</span>
         </button>
-        <span class="account-pill flex min-w-0 items-center gap-1.5"
-              :title="user.admin ? `${user.username} (admin)` : user.username">
+        <button type="button" class="account-pill flex min-w-0 items-center gap-1.5"
+                aria-label="Change password" title="Change password" :disabled="!ready" @click="passwordDialog.open()">
           <svg class="icon account-icon" aria-hidden="true"><use href="#i-user"/></svg>
           <span id="current-username" class="account-name truncate">{{ user.username }}</span>
           <span v-if="user.admin" class="admin-tag">Admin</span>
-        </span>
+        </button>
         <button type="button" id="sign-out-btn" class="btn btn-ghost sign-out-btn"
                 aria-label="Sign out" title="Sign out" :disabled="signingOut" @click="logout">
           <svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>
@@ -288,8 +295,9 @@ onMounted(load)
     <Stats v-if="deck" :key="`stats-${deckId}`" :deck-id="deckId"
            :active="view === 'stats'" :cards="deckCards" :ai-enabled="aiEnabled" :load="loadStats" @error="report" />
     <Settings v-if="user.admin && view === 'settings' && settings" :settings="settings" :save="savePath" :save-ai="saveAI"
-              :save-scheduler="saveScheduler" @error="report" />
+              :save-scheduler="saveScheduler" :save-registration="saveRegistration" @error="report" />
     <CardEditor v-if="deck" ref="editor" :decks="decks" :deck-id="deckId" :save="save" />
+    <PasswordDialog ref="passwordDialog" @saved="notify('Password changed. Other sessions were signed out.')" />
   </main>
   <main v-else class="mx-auto mt-10 max-w-[520px] px-5">
     <div class="state-panel relative flex flex-col items-center gap-3.5 text-center" role="status">
@@ -323,9 +331,16 @@ onMounted(load)
   background: var(--slate);
   border: 1px solid var(--line-strong);
   border-radius: 999px;
+  font-family: inherit;
   font-size: 0.84rem;
   font-weight: 600;
   color: var(--text);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.account-pill:hover {
+  background: var(--slate-2);
+  border-color: var(--orange);
 }
 
 .account-icon {

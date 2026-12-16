@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"sync"
@@ -30,7 +31,7 @@ func (s *server) signedIn(next action) http.HandlerFunc {
 			return
 		}
 		// Bind the collection to this request only.
-		next(&server{store: s.store, user: u, collection: s.store.ForUser(u.ID)}, w, r)
+		next(&server{store: s.store, user: u, sessionToken: cookie.Value, collection: s.store.ForUser(u.ID)}, w, r)
 	}
 }
 
@@ -72,11 +73,13 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 
 // Bound concurrent Argon2 memory and credential attempts for this local server.
 type auth struct {
-	store    *store.Store
-	slots    chan struct{}
-	mu       sync.Mutex
-	until    time.Time
-	attempts int
+	store *store.Store
+	slots chan struct{}
+	// Serialize password and policy changes against authentication through session creation.
+	credentialsMu sync.RWMutex
+	mu            sync.Mutex
+	until         time.Time
+	attempts      int
 }
 
 func newAuth(s *store.Store) *auth { return &auth{store: s, slots: make(chan struct{}, 2)} }
@@ -92,28 +95,43 @@ func (a *auth) allow() bool {
 	return a.attempts <= 30
 }
 
+func (a *auth) beginAttempt(w http.ResponseWriter, r *http.Request, input any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if !decodeBody(w, r, input) {
+		return false
+	}
+	if !a.allow() {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, try again in a minute")
+		return false
+	}
+	select {
+	case a.slots <- struct{}{}:
+		return true
+	case <-r.Context().Done():
+		return false
+	}
+}
+
 func (a *auth) credentials(register bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Username string `json:"username"`
 			Password string `json:"password"`
+			AppToken string `json:"appToken"`
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 4096)
-		if !decodeBody(w, r, &in) {
+		if !a.beginAttempt(w, r, &in) {
 			return
 		}
-		if !a.allow() {
-			writeError(w, http.StatusTooManyRequests, "too many attempts, try again in a minute")
-			return
-		}
-		select {
-		case a.slots <- struct{}{}:
-			defer func() { <-a.slots }()
-		case <-r.Context().Done():
-			return
-		}
+		defer func() { <-a.slots }()
+		a.credentialsMu.RLock()
+		defer a.credentialsMu.RUnlock()
 		authenticate := a.store.Login
 		if register {
+			reg := a.store.Settings().Registration
+			if reg.RequireToken && (in.AppToken == "" || subtle.ConstantTimeCompare([]byte(in.AppToken), []byte(reg.AppToken)) != 1) {
+				writeError(w, http.StatusForbidden, "a valid app token is required")
+				return
+			}
 			authenticate = a.store.Register
 		}
 		u, err := authenticate(in.Username, in.Password)
@@ -139,4 +157,35 @@ func (a *auth) credentials(register bool) http.HandlerFunc {
 		setSession(w, r, token)
 		(&server{store: a.store, user: u}).me(w, r)
 	}
+}
+
+// password shares the credential limiter and Argon2 slots with login and
+// registration.
+func (a *auth) password(s *server, w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
+	}
+	if !a.beginAttempt(w, r, &in) {
+		return
+	}
+	defer func() { <-a.slots }()
+	a.credentialsMu.Lock()
+	defer a.credentialsMu.Unlock()
+	err := a.store.ChangePassword(s.user.ID, in.CurrentPassword, in.NewPassword, s.sessionToken)
+	switch {
+	case errors.Is(err, store.ErrSessionExpired):
+		writeError(w, http.StatusUnauthorized, "sign in required")
+		return
+	case errors.Is(err, store.ErrCredentials):
+		writeError(w, http.StatusForbidden, "current password is incorrect")
+		return
+	case errors.Is(err, store.ErrPassword):
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not change password")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

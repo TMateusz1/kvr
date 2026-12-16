@@ -1,5 +1,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
+import NewPasswordField from './NewPasswordField.vue'
+import SecretInput from './SecretInput.vue'
 import { api } from './api'
 
 defineProps({
@@ -9,31 +11,36 @@ defineProps({
 const emit = defineEmits(['authenticated', 'clear-notice'])
 
 const USERNAME_RE = /^[A-Za-z0-9_-]{3,32}$/
-const MIN_PASSWORD = 15
-const MAX_PASSWORD = 128
-
 const mode = ref('login')
 const username = ref('')
 const password = ref('')
-const showPassword = ref(false)
 const busy = ref(false)
 const error = ref('')
 const usernameInput = ref(null)
 const passwordInput = ref(null)
+const requireToken = ref(false)
+const appToken = ref('')
+const tokenInput = ref(null)
+
+async function loadRegistration() {
+  try {
+    requireToken.value = Boolean((await api.registration())?.requireToken)
+  } catch {
+    requireToken.value = false
+  }
+}
 
 const isRegister = computed(() => mode.value === 'register')
 const trimmedUsername = computed(() => username.value.trim())
-const passwordLength = computed(() => [...password.value].length)
 const usernameValid = computed(() => USERNAME_RE.test(trimmedUsername.value))
-const passwordLengthValid = computed(
-  () => passwordLength.value >= MIN_PASSWORD && passwordLength.value <= MAX_PASSWORD,
-)
 
 function setMode(next) {
   if (busy.value || mode.value === next) return
   mode.value = next
   error.value = ''
   emit('clear-notice')
+  appToken.value = ''
+  if (next === 'register') loadRegistration()
   nextTick(() => {
     if (!trimmedUsername.value) usernameInput.value?.focus()
     else passwordInput.value?.focus()
@@ -60,9 +67,11 @@ async function submit() {
       usernameInput.value?.focus()
       return
     }
-    if (!passwordLengthValid.value) {
-      error.value = 'Password must be 15–128 characters and avoid common passwords.'
-      passwordInput.value?.focus()
+    error.value = passwordInput.value.validate()
+    if (error.value) return
+    if (requireToken.value && !appToken.value.trim()) {
+      error.value = 'Registration token is required.'
+      tokenInput.value?.focus()
       return
     }
   } else if (!pass) {
@@ -74,12 +83,13 @@ async function submit() {
   busy.value = true
   try {
     const me = isRegister.value
-      ? await api.register(name, pass)
+      ? await api.register(name, pass, requireToken.value ? appToken.value.trim() : '')
       : await api.login(name, pass)
     password.value = ''
-    showPassword.value = false
+    appToken.value = ''
     emit('authenticated', me)
   } catch (err) {
+    if (isRegister.value && err.status === 403) await loadRegistration()
     error.value = err.message || (isRegister.value ? 'Could not create account.' : 'Sign in failed.')
   } finally {
     busy.value = false
@@ -150,31 +160,24 @@ async function submit() {
             </p>
           </div>
 
-          <div class="field flex flex-col gap-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <label for="auth-password">Password</label>
-              <span v-if="isRegister" class="auth-count"
-                    :class="{ 'is-ok': passwordLengthValid, 'is-bad': passwordLength > MAX_PASSWORD }">
-                {{ passwordLength }} / 15–128
-              </span>
-            </div>
-            <div class="relative flex items-center">
-              <input id="auth-password" ref="passwordInput" v-model="password" name="password"
-                     :type="showPassword ? 'text' : 'password'" required class="w-full pr-11"
-                     :autocomplete="isRegister ? 'new-password' : 'current-password'"
-                     :disabled="busy"
-                     :placeholder="isRegister ? 'At least 15 characters' : 'Enter your password'"
-                     :aria-describedby="isRegister ? 'auth-password-hint' : undefined">
-              <button type="button" class="icon-btn password-toggle"
-                      :aria-label="showPassword ? 'Hide password' : 'Show password'"
-                      :aria-pressed="String(showPassword)" :disabled="busy"
-                      @click="showPassword = !showPassword">
-                <svg class="icon" aria-hidden="true"><use :href="showPassword ? '#i-eye-off' : '#i-eye'"/></svg>
-              </button>
-            </div>
-            <p v-if="isRegister" id="auth-password-hint" class="auth-hint"
-               :class="{ 'is-ok': passwordLengthValid, 'is-bad': passwordLength > MAX_PASSWORD }">
-              15–128 characters. Use a unique passphrase and avoid common passwords.
+          <NewPasswordField v-if="isRegister" id="auth-password" ref="passwordInput" v-model="password"
+                            label="Password" :disabled="busy" />
+          <div v-else class="field flex flex-col gap-1.5">
+            <label for="auth-password">Password</label>
+            <SecretInput id="auth-password" ref="passwordInput" v-model="password" name="password"
+                         label="password" required autocomplete="current-password"
+                         :disabled="busy" placeholder="Enter your password" />
+          </div>
+
+          <div v-if="isRegister && requireToken" class="field flex flex-col gap-1.5">
+            <label for="auth-token">Registration token (APP_TOKEN)</label>
+            <SecretInput id="auth-token" ref="tokenInput" v-model="appToken" name="appToken"
+                     label="token" required
+                     autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+                     :disabled="busy" placeholder="Token from your admin"
+                     aria-describedby="auth-token-hint" />
+            <p id="auth-token-hint" class="auth-hint">
+              Registration requires a token. Ask the admin for the current one.
             </p>
           </div>
 
@@ -223,28 +226,6 @@ async function submit() {
   font-size: 0.74rem;
   padding: 1px 5px;
 }
-.auth-hint.is-ok,
-.auth-count.is-ok {
-  color: var(--green);
-}
-.auth-hint.is-bad,
-.auth-count.is-bad {
-  color: var(--danger);
-}
-
-.auth-count {
-  font-size: 0.74rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--faint);
-  transition: color 0.15s;
-}
-
-.password-toggle {
-  position: absolute;
-  right: 5px;
-  width: 32px;
-  height: 32px;
-}
-
+.auth-hint.is-ok { color: var(--green); }
+.auth-hint.is-bad { color: var(--danger); }
 </style>

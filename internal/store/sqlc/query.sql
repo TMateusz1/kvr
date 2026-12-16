@@ -160,3 +160,14 @@ WHERE s.token_hash = ? AND s.expires > ?;
 
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = ?;
+
+-- name: UserPassword :one
+SELECT username, password_hash FROM users WHERE id = ?;
+
+-- name: UpdatePassword :execrows
+UPDATE users SET password_hash = sqlc.arg(new_hash)
+WHERE id = sqlc.arg(user_id) AND password_hash = sqlc.arg(old_hash)
+AND EXISTS (SELECT 1 FROM sessions WHERE user_id = users.id AND token_hash = sqlc.arg(token_hash) AND expires > sqlc.arg(expires));
+
+-- name: DeleteOtherSessions :exec
+DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?;

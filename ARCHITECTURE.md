@@ -53,12 +53,15 @@ Query SQL lives in `internal/store/sqlc`. `query.sql` holds the named statements
 
 ## HTTP contract
 
-The server accepts loopback hosts, the IP that received the connection and exact hostnames in `KVR_ALLOWED_HOSTS`. Only listed names honor `X-Forwarded-Proto: https` for origin checks and Secure cookies. It rejects cross-origin writes. Except for health, login, registration and logout, API requests require a seven-day HttpOnly, SameSite=Strict cookie scoped to /api. TLS requests set Secure. Login and registration share a limit of 30 attempts per minute per server. Requests with bodies use JSON. Errors have an `error` string.
+The server accepts loopback hosts, the IP that received the connection and exact hostnames in `KVR_ALLOWED_HOSTS`. Only listed names honor `X-Forwarded-Proto: https` for origin checks and Secure cookies. It rejects cross-origin writes. Except for health, login, registration (including its public policy) and logout, API requests require a seven-day HttpOnly, SameSite=Strict cookie scoped to /api. TLS requests set Secure. Login, registration and password changes share a limit of 30 attempts per minute per server. Requests with bodies use JSON. Errors have an `error` string.
 
 | Route | Behavior |
 | --- | --- |
 | GET /api/health | Public liveness check. |
 | POST /api/register or /api/login | Accept username and password, issue a session cookie and return the same fields as /api/me. |
+| GET /api/registration | Public. Return only requireToken. When true, POST /api/register also requires appToken. |
+| PUT /api/password | Verify currentPassword and apply registration strength rules to newPassword. Revoke other sessions and return 204. |
+| PUT /api/settings/registration | Admin only. Save requireToken and appToken under [registration] in config.toml. An empty token keeps the saved value. Settings return only requireToken and tokenSet for registration. |
 | GET /api/me | Return id, username, admin and aiEnabled. |
 | POST /api/logout | Revoke the current session and expire its cookie. |
 | GET /api/decks | List decks in creation order, including empty decks. |

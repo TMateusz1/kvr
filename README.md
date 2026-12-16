@@ -90,7 +90,7 @@ To build the current source instead, leave `KVR_IMAGE` unset and run `docker com
 3. Open **Study**. Choose **Reveal** to flip cards with Space or **Write** to type an answer. Rate your recall after each card.
 4. Check **Stats** for progress or use bonus practice for extra rounds without changing your review schedule.
 
-Choose **Create account** for a separate collection with its own decks and review history. Anyone who can reach KVR can register. Keep it on localhost and share access only with people you trust.
+Choose **Create account** for a separate collection with its own decks and review history. Registration is open by default. To restrict it, sign in as **admin**, open **Settings**, require **APP_TOKEN**, enter a random token and save. Share it privately with people you invite. Existing accounts can still sign in without it.
 
 ### Study options
 
@@ -155,7 +155,7 @@ To choose the admin password yourself, set `KVR_ADMIN_PASSWORD` **before the fir
 
 ### Reverse proxy
 
-Set `KVR_ALLOWED_HOSTS=study.example.com` and restart KVR. Have the proxy preserve the browser’s Host header (including any nonstandard port) and overwrite `X-Forwarded-Proto` with the incoming scheme. For listed hosts, KVR uses `https` from that header for origin checks and Secure cookies. Keep the upstream on a trusted network and restrict access to the proxy. Anyone who can reach KVR can register.
+Set `KVR_ALLOWED_HOSTS=study.example.com` and restart KVR. Have the proxy preserve the browser’s Host header (including any nonstandard port) and overwrite `X-Forwarded-Proto` with the incoming scheme. For listed hosts, KVR uses `https` from that header for origin checks and Secure cookies. Keep the upstream on a trusted network and restrict access to the proxy. Before allowing public traffic, enable **APP_TOKEN** in Settings if you want to limit signups.
 
 ### Docker Compose only
 

@@ -188,6 +188,20 @@ func (q *Queries) DeleteCard(ctx context.Context, arg DeleteCardParams) (int64, 
 	return id, err
 }
 
+const deleteOtherSessions = `-- name: DeleteOtherSessions :exec
+DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?
+`
+
+type DeleteOtherSessionsParams struct {
+	UserID    int64
+	TokenHash []byte
+}
+
+func (q *Queries) DeleteOtherSessions(ctx context.Context, arg DeleteOtherSessionsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteOtherSessions, arg.UserID, arg.TokenHash)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = ?
 `
@@ -878,5 +892,49 @@ func (q *Queries) UpdateDeck(ctx context.Context, arg UpdateDeckParams) (UpdateD
 		&i.KeyLang,
 		&i.ValueLang,
 	)
+	return i, err
+}
+
+const updatePassword = `-- name: UpdatePassword :execrows
+UPDATE users SET password_hash = ?1
+WHERE id = ?2 AND password_hash = ?3
+AND EXISTS (SELECT 1 FROM sessions WHERE user_id = users.id AND token_hash = ?4 AND expires > ?5)
+`
+
+type UpdatePasswordParams struct {
+	NewHash   string
+	UserID    int64
+	OldHash   string
+	TokenHash []byte
+	Expires   int64
+}
+
+func (q *Queries) UpdatePassword(ctx context.Context, arg UpdatePasswordParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updatePassword,
+		arg.NewHash,
+		arg.UserID,
+		arg.OldHash,
+		arg.TokenHash,
+		arg.Expires,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const userPassword = `-- name: UserPassword :one
+SELECT username, password_hash FROM users WHERE id = ?
+`
+
+type UserPasswordRow struct {
+	Username     string
+	PasswordHash string
+}
+
+func (q *Queries) UserPassword(ctx context.Context, id int64) (UserPasswordRow, error) {
+	row := q.db.QueryRowContext(ctx, userPassword, id)
+	var i UserPasswordRow
+	err := row.Scan(&i.Username, &i.PasswordHash)
 	return i, err
 }

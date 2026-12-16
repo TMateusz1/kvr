@@ -83,6 +83,13 @@ func (s *Store) SetScheduler(scheduler string) error {
 	return s.settings.SaveScheduler(scheduler)
 }
 
+// SetRegistration serializes changes to registration gating and other settings.
+func (s *Store) SetRegistration(reg config.Registration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.SaveRegistration(reg)
+}
+
 // BackupTo writes a consistent point-in-time snapshot with VACUUM INTO,
 // without stopping KVR. The destination file must not already exist.
 func (s *Store) BackupTo(ctx context.Context, destPath string) error {

@@ -6,7 +6,13 @@ On the first launch with each database, KVR creates **admin** and assigns it all
 
 Choose **Create account** for a separate account with an empty **My cards** deck. Usernames are unique ignoring case and use 3–32 ASCII letters, digits, underscores or hyphens. Use a strong password of 15–128 characters, such as a passphrase of several unrelated words. There is no email verification or password reset. Sessions last seven days or until sign-out.
 
-Registration is open to anyone who can reach KVR. Every account can use the same provider key when AI is enabled, which may incur charges. Keep access limited to trusted users.
+To change your password, select your username in the top bar. Enter your current password and a new one that meets the same requirements. Other sessions are signed out. This also works for admin.
+
+Registration is open by default. To limit signups, open **Settings** as admin, enable the **APP_TOKEN** requirement, enter a random token and save. Anyone with the token can create an account. Share it privately and replace it to stop accepting the old token. Existing users sign in as usual.
+
+KVR stores the token in plain text in `config.toml`. Settings shows whether a token is saved. Leave the field blank to keep it, including when switching the requirement off. Protect the file and its backups.
+
+Every account can use the same provider key when AI is enabled, which may incur charges. Keep access limited to trusted users.
 
 ## Decks
 
