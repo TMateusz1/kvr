@@ -254,23 +254,6 @@ export function difficultCards(events, cards, limit = 5) {
     .slice(0, limit);
 }
 
-export function forecast(cards, today, days = 14) {
-  const first = startOfDay(today);
-  const buckets = [];
-  for (let i = 0; i < days; i += 1) {
-    const date = addDays(first, i);
-    const from = date.getTime() / 1000;
-    const to = addDays(date, 1).getTime() / 1000;
-    let count = 0;
-    for (const c of cards) {
-      if (c.due >= from && c.due < to) count += 1;
-      else if (i === 0 && c.due < from) count += 1;
-    }
-    buckets.push({ key: dayKey(date), date, count, today: i === 0 });
-  }
-  return buckets;
-}
-
 export function maturity(cards) {
   const buckets = { fresh: 0, learning: 0, young: 0, mature: 0 };
   let intervalSum = 0;

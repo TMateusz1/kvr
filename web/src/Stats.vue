@@ -1,11 +1,12 @@
 <script setup>
 import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import ReviewForecast from './ReviewForecast.vue';
 import AiResponse from './AiResponse.vue';
 import { api } from './api';
 import WordStats from './WordStats.vue';
 import {
   RATINGS, WEEKDAYS, addDays, barHeight, busiestDay, currentStreak, dailyCounts, dailySeries,
-  dayKey, difficultCards, forecast, formatDay, heatLevel, heatWeeks, keyToDate,
+  dayKey, difficultCards, formatDay, heatLevel, heatWeeks, keyToDate,
   maturity, peakIndex, percent, percentPrecise, periodStart, practiceModeRows,
   summarize, topReviewed, wordRows,
 } from './stats.js';
@@ -232,9 +233,6 @@ const maturityRows = computed(() => MATURITY.map((m) => ({
   pct: percent(deck.value.buckets[m.key], props.cards.length),
 })));
 
-const due = computed(() => forecast(props.cards, today.value));
-const dueNow = computed(() => props.cards.filter((c) => c.due <= clock.value / 1000).length);
-const maxDue = computed(() => Math.max(...due.value.map((b) => b.count)));
 const top = computed(() => topReviewed(props.cards));
 
 let timer = null;
@@ -572,18 +570,7 @@ onBeforeUnmount(stopClock);
           <p>Driven by scheduled reviews only. Practice never changes due dates or intervals.</p>
         </div>
 
-        <div v-if="cards.length" class="panel">
-          <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>Forecast</h2>
-          <p class="panel-text"><strong>{{ dueNow }}</strong> due now · next 14 days, overdue counted today.</p>
-          <div class="flex items-stretch gap-[3px]" role="group" aria-label="Cards due per day over the next 14 days">
-            <div v-for="b in due" :key="b.key" class="flex min-w-0 flex-1 flex-col items-center gap-1" :class="{ 'bar-today': b.today }" role="img"
-                 :aria-label="`${formatDay(b.date)}: ${b.count} cards due`" :title="`${formatDay(b.date)}: ${b.count} cards due`">
-              <span class="bar-value">{{ b.count || '' }}</span>
-              <span class="bar-track-v flex h-[84px] w-full max-w-[26px] items-end"><span class="bar-fill-v w-full" :style="{ height: barHeight(b.count, maxDue) }"></span></span>
-              <span class="bar-label">{{ b.date.getDate() }}</span>
-            </div>
-          </div>
-        </div>
+        <ReviewForecast v-if="cards.length" :cards="cards" :today="today" :now-seconds="clock / 1000"/>
 
         <div v-if="cards.length" class="panel">
           <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Deck maturity</h2>

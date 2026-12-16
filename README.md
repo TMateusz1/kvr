@@ -64,6 +64,8 @@ Listen and Hands-free require browser speech support. Set both deck languages fo
 
 Choose **Stats → Year** for a rolling 365-day activity heatmap. Select a day to see its count, or use the arrow keys to move by day or week. Scheduled and practice activity have separate views.
 
+**Stats → Forecast** shows the next 30 local days, including overdue reviews today. Choose forward, reverse or both schedules and select a bar for the exact count. The chart shows scheduled dates before any daily new-card limit.
+
 ### Optional AI tools
 
 An admin can enable hints, mistake summaries and card generation in **Settings**. When you use an AI tool, KVR sends relevant deck or card content to the configured provider. All accounts share the same API key and any usage charges. KVR stores the key in plain text in `config.toml`.

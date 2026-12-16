@@ -117,6 +117,11 @@ async function study(browser, url, moonId) {
   assert.equal(await page.textContent('#stat-reviews'), '4');
   assert.equal(await page.textContent('#stat-recall'), '50%');
   assert.equal(await page.textContent('#stat-unique'), '3');
+  const forecast = page.locator('#review-forecast');
+  assert.equal(await forecast.locator('.forecast-col').count(), 30);
+  assert.equal(await forecast.locator('#forecast-total').textContent(), '16');
+  await forecast.locator('[data-direction="reverse"]').click();
+  assert.equal(await forecast.locator('#forecast-total').textContent(), '8');
   await page.click('[data-period="365"]');
   assert.equal(await page.locator('.heat-grid button').count(), 365);
   await page.focus('.heat-grid button[tabindex="0"]');

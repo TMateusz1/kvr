@@ -1,8 +1,9 @@
 process.env.TZ = 'Europe/Warsaw'; // pin the zone so DST assertions hold on any host
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { reviewForecast } from '../web/src/forecast.js';
 import { addDays, heatWeeks, heatLevel, dayKey, startOfDay, periodStart, dailyCounts, dailySeries, currentStreak,
-  bestStreak, summarize, difficultCards, forecast, maturity, practiceModeRows, wordRows } from '../web/src/stats.js';
+  bestStreak, summarize, difficultCards, maturity, practiceModeRows, wordRows } from '../web/src/stats.js';
 
 const secs = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime() / 1000;
 const ev = (cardId, at, rating) => ({ cardId, at, rating });
@@ -55,7 +56,7 @@ test('forecast folds overdue into today, buckets are half-open', () => {
     { id: 2, due: secs(2026, 3, 29, 1) },
     { id: 3, due: secs(2026, 3, 30, 0) },
   ];
-  const buckets = forecast(cards, today, 2);
+  const buckets = reviewForecast(cards, today, 'forward', 2);
   assert.equal(buckets[0].count, 2);
   assert.equal(buckets[0].today, true);
   assert.equal(buckets[1].key, '2026-03-30');
