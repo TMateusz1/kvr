@@ -1,5 +1,6 @@
 <script setup>
 import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { MASTERY_LEVELS } from './mastery.js';
 import ReviewForecast from './ReviewForecast.vue';
 import AiResponse from './AiResponse.vue';
 import { api } from './api';
@@ -221,16 +222,10 @@ const wordRange = computed(() => {
 watch([wordQuery, source, period], () => { wordPage.value = 0; });
 
 const deck = computed(() => maturity(props.cards));
-const MATURITY = [
-  { key: 'fresh', label: 'New', hint: 'no reviews yet' },
-  { key: 'learning', label: 'Learning', hint: 'interval under 7 days' },
-  { key: 'young', label: 'Young', hint: 'interval 7–20 days' },
-  { key: 'mature', label: 'Mature', hint: 'interval 21 days or more' },
-];
-const maturityRows = computed(() => MATURITY.map((m) => ({
-  ...m,
-  count: deck.value.buckets[m.key],
-  pct: percent(deck.value.buckets[m.key], props.cards.length),
+const maturityRows = computed(() => MASTERY_LEVELS.map(m => ({
+  key: m.bucket, label: m.label, hint: m.when,
+  count: deck.value.buckets[m.bucket],
+  pct: percent(deck.value.buckets[m.bucket], props.cards.length),
 })));
 
 const top = computed(() => topReviewed(props.cards));
@@ -573,7 +568,8 @@ onBeforeUnmount(stopClock);
         <ReviewForecast v-if="cards.length" :cards="cards" :today="today" :now-seconds="clock / 1000"/>
 
         <div v-if="cards.length" class="panel">
-          <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Deck maturity</h2>
+          <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg>Deck mastery</h2>
+          <p class="panel-text">Based on the shorter interval among directions you’ve studied.</p>
           <ul class="flex list-none flex-col gap-2.5 p-0 m-0">
             <li v-for="m in maturityRows" :key="m.key" class="bar-row flex items-center gap-2.5">
               <span class="bar-name w-16 flex-none" :title="m.hint">{{ m.label }}</span>
@@ -586,7 +582,7 @@ onBeforeUnmount(stopClock);
           </ul>
           <dl class="deck-facts mt-4 flex flex-wrap gap-x-[22px] gap-y-2.5">
             <div class="flex flex-col gap-0.5"><dt>Avg interval</dt><dd id="deck-interval">{{ deck.avgInterval }}</dd></div>
-            <div class="flex flex-col gap-0.5"><dt>Avg ease</dt><dd id="deck-ease">{{ deck.avgEase }}</dd></div>
+            <div class="flex flex-col gap-0.5"><dt>Forward ease</dt><dd id="deck-ease">{{ deck.avgEase }}</dd></div>
             <div class="flex flex-col gap-0.5"><dt>Lifetime reviews</dt><dd id="deck-lifetime">{{ deck.lifetime }}</dd></div>
           </dl>
         </div>

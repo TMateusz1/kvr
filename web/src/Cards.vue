@@ -3,6 +3,7 @@ import { computed, inject, ref, watch } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { fmtDue, now } from './time.js';
 import { speak, ttsSupported } from './tts.js';
+import { MASTERY_LEVELS, cardMastery, masteryBadges } from './mastery.js';
 import AiGenerator from './AiGenerator.vue';
 import WordStats from './WordStats.vue';
 
@@ -31,9 +32,13 @@ const deleting = ref(false);
 const bulkBusy = ref(false);
 const suspendBusyId = ref(null);
 const filter = ref('all');
+const masteryFilter = ref('all');
 const sortBy = ref('due');
 const selectedIds = ref(new Set());
 const moveTarget = ref(null);
+
+const masteryById = computed(() => new Map(props.cards.map((c) => [c.id, cardMastery(c)])));
+const masteryOf = (c) => masteryById.value.get(c.id);
 
 const failRates = computed(() => {
   const rates = new Map();
@@ -54,7 +59,7 @@ function failureRate(c) {
 const FILTERS = {
   all: () => true,
   due: (c, t) => !c.suspended && !(c.buriedUntil > t) && c.due <= t,
-  new: (c) => c.reviews === 0,
+  new: (c) => masteryOf(c).level === 'new',
   weak: (c) => Boolean(c.leech) || failureRate(c) >= 0.35,
   suspended: (c) => Boolean(c.suspended),
 };
@@ -76,13 +81,15 @@ const SORTS = {
 };
 
 const trimmedQuery = computed(() => query.value.trim());
-const narrowed = computed(() => Boolean(trimmedQuery.value) || filter.value !== 'all');
+const narrowed = computed(() => Boolean(trimmedQuery.value)
+  || filter.value !== 'all' || masteryFilter.value !== 'all');
 
 const shown = computed(() => {
   const q = trimmedQuery.value.toLowerCase();
   const t = now();
   return props.cards
     .filter((c) => FILTERS[filter.value](c, t)
+      && (masteryFilter.value === 'all' || masteryOf(c).level === masteryFilter.value)
       && (!q || [c.term, c.translation, c.notes].some((f) => (f || '').toLowerCase().includes(q))))
     .sort(SORTS[sortBy.value]);
 });
@@ -94,7 +101,7 @@ const countLabel = computed(() => (narrowed.value
 const emptyTitle = computed(() => (narrowed.value ? 'No matches' : 'No cards yet'));
 const emptyText = computed(() => {
   if (trimmedQuery.value) return `Nothing matches “${trimmedQuery.value}”. Try a different search.`;
-  if (filter.value !== 'all') return 'No cards match this filter.';
+  if (filter.value !== 'all' || masteryFilter.value !== 'all') return 'No cards match this filter.';
   return 'Create your first flashcard to start learning.';
 });
 
@@ -234,6 +241,14 @@ useEventListener(document, 'keydown', onKeydown);
           </button>
         </div>
         <div class="control-field ml-auto flex items-center gap-2">
+          <label for="cards-mastery">Mastery</label>
+          <select id="cards-mastery" v-model="masteryFilter" autocomplete="off"
+                  title="Level of the weaker studied direction.">
+            <option value="all">All levels</option>
+            <option v-for="l in MASTERY_LEVELS" :key="l.value" :value="l.value" :title="l.when">{{ l.label }}</option>
+          </select>
+        </div>
+        <div class="control-field flex items-center gap-2">
           <label for="cards-sort">Sort</label>
           <select id="cards-sort" v-model="sortBy">
             <option value="due">Due date</option>
@@ -285,6 +300,8 @@ useEventListener(document, 'keydown', onKeydown);
             <p v-if="c.notes" class="card-notes">{{ c.notes }}</p>
           </div>
           <div class="card-meta flex flex-wrap items-center justify-end gap-2">
+            <span v-for="b in masteryBadges(masteryOf(c))" :key="b.side" class="badge mastery-badge"
+                  :data-mastery="b.level" :data-side="b.side" :title="b.title">{{ b.text }}</span>
             <span v-if="c.leech" class="badge badge-due">Leech</span>
             <span v-if="c.suspended" class="badge">Suspended</span>
             <span v-else-if="c.buriedUntil > now()" class="badge">Buried</span>
@@ -351,4 +368,9 @@ useEventListener(document, 'keydown', onKeydown);
 .bulk-bar .btn { padding: 6px 12px; font-size: 0.82rem; }
 .speak-btn { width: 24px; height: 24px; align-self: center; border-radius: 7px; }
 .speak-btn .icon { width: 14px; height: 14px; }
+.mastery-badge[data-mastery='mastered'] {
+  color: var(--green);
+  background: var(--green-dim);
+  border-color: rgba(74, 222, 128, 0.3);
+}
 </style>

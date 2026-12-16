@@ -130,6 +130,10 @@ async function study(browser, url, moonId) {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await page.click('[data-view="cards"]');
+  await page.selectOption('#cards-mastery', 'learning');
+  assert.equal(await page.locator('#cards-list li').count(), 2);
+  assert.equal(await page.locator('[data-mastery="learning"]').count(), 2);
+  await page.selectOption('#cards-mastery', 'all');
   await page.click('#add-card-btn');
   await page.fill('#term-input', 'Autumn');
   await page.fill('#translation-input', 'jesień');

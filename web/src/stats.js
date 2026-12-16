@@ -1,3 +1,5 @@
+import { MASTERY_LEVELS, cardMastery } from './mastery.js';
+
 // Pure statistics helpers. Day math goes through local calendar arithmetic
 // (year/month/day constructors), never millisecond division, so DST shifts
 // cannot move a review into the wrong day.
@@ -261,16 +263,18 @@ export function maturity(cards) {
   let easeSum = 0;
   let lifetime = 0;
   for (const c of cards) {
-    if (c.reviews === 0) buckets.fresh += 1;
-    else if (c.interval < 7) buckets.learning += 1;
-    else if (c.interval < 21) buckets.young += 1;
-    else buckets.mature += 1;
+    const { level } = cardMastery(c);
+    buckets[MASTERY_LEVELS.find(l => l.value === level).bucket] += 1;
     if (c.reviews > 0) {
       intervalSum += c.interval;
       reviewed += 1;
     }
+    if (c.revReviews > 0) {
+      intervalSum += c.revInterval;
+      reviewed += 1;
+    }
     easeSum += c.ease;
-    lifetime += c.reviews;
+    lifetime += c.reviews + (c.revReviews || 0);
   }
   return {
     buckets,
