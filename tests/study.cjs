@@ -103,6 +103,12 @@ async function study(browser, url, moonId) {
   assert.equal(await page.textContent('#stat-reviews'), '4');
   assert.equal(await page.textContent('#stat-recall'), '50%');
   assert.equal(await page.textContent('#stat-unique'), '3');
+  await page.click('[data-period="365"]');
+  assert.equal(await page.locator('.heat-grid button').count(), 365);
+  await page.focus('.heat-grid button[tabindex="0"]');
+  await key('ArrowLeft');
+  assert(await page.locator('.heat-grid button').nth(-8).evaluate(el => el === document.activeElement));
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await page.click('[data-view="cards"]');
   await page.click('#add-card-btn');

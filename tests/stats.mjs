@@ -1,7 +1,7 @@
 process.env.TZ = 'Europe/Warsaw'; // pin the zone so DST assertions hold on any host
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addDays, dayKey, startOfDay, periodStart, dailyCounts, dailySeries, currentStreak,
+import { addDays, heatWeeks, heatLevel, dayKey, startOfDay, periodStart, dailyCounts, dailySeries, currentStreak,
   bestStreak, summarize, difficultCards, forecast, maturity, practiceModeRows, wordRows } from '../web/src/stats.js';
 
 const secs = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime() / 1000;
@@ -132,4 +132,17 @@ test('practiceModeRows skips scheduled reviews, exact percentages', () => {
   assert.equal(rows[1].pct, '25.00');
   assert.deepEqual(practiceModeRows([ev(1, 100, 3), { cardId: 2, at: 110, rating: 1, practice: 'zephyr' }]),
     [{ value: 'zephyr', label: 'zephyr', count: 1, pct: '100.00' }]);
+});
+
+test('year heatmap includes 365 local dates through today, aligned Monday to Sunday', () => {
+  const today = new Date(2026, 11, 16);
+  const start = periodStart('365', [], today);
+  const weeks = heatWeeks(start, today, new Map([['2026-03-29', 5]]));
+  const days = weeks.flatMap(w => w.cells).filter(c => c.inRange);
+  assert.equal(days.length, 365);
+  assert.equal(days[0].key, '2025-12-17');
+  assert.equal(days.at(-1).key, '2026-12-16');
+  assert.ok(weeks.every(w => w.cells[0].date.getDay() === 1));
+  assert.equal(heatLevel(days.find(c => c.key === '2026-03-29').count, 5), 4);
+  assert.equal(heatLevel(days[0].count, 5), 0);
 });

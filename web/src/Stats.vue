@@ -4,7 +4,7 @@ import AiResponse from './AiResponse.vue';
 import { api } from './api';
 import WordStats from './WordStats.vue';
 import {
-  RATINGS, WEEKDAYS, barHeight, busiestDay, currentStreak, dailyCounts, dailySeries,
+  RATINGS, WEEKDAYS, addDays, barHeight, busiestDay, currentStreak, dailyCounts, dailySeries,
   dayKey, difficultCards, forecast, formatDay, heatLevel, heatWeeks, keyToDate,
   maturity, peakIndex, percent, percentPrecise, periodStart, practiceModeRows,
   summarize, topReviewed, wordRows,
@@ -25,6 +25,7 @@ const PERIODS = [
   { value: '7', label: '7 days' },
   { value: '30', label: '30 days' },
   { value: '90', label: '90 days' },
+  { value: '365', label: 'Year' },
   { value: 'all', label: 'All time' },
 ];
 const period = ref('30');
@@ -159,6 +160,21 @@ const heatSummary = computed(() => {
   return parts.join(' ');
 });
 
+const selectedDay = ref('');
+const selectedCell = computed(() => {
+  const key = selectedDay.value || todayKey.value;
+  return { date: keyToDate(key), count: summary.value.days.get(key) || 0 };
+});
+watch([period, todayKey, source], () => { selectedDay.value = ''; });
+
+function moveDay(event, date) {
+  const step = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const key = dayKey(addDays(date, step));
+  event.currentTarget.closest('.heat-grid').querySelector(`[data-day="${key}"]`)?.focus();
+}
+
 function cellLabel(cell) {
   const when = formatDay(cell.date);
   return cell.count
@@ -262,8 +278,8 @@ onBeforeUnmount(stopClock);
           Summarize mistakes
         </AiResponse>
       </div>
-      <div class="stats-toolbar mb-3 flex items-center justify-between gap-3">
-        <div id="stats-period" class="period-picker inline-flex min-w-0 gap-0.5" role="group" aria-label="Stats period">
+      <div class="stats-toolbar mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div id="stats-period" class="period-picker inline-flex flex-wrap min-w-0 gap-0.5" role="group" aria-label="Stats period">
           <button v-for="p in PERIODS" :key="p.value" type="button" class="period-btn"
                   :data-period="p.value" :aria-pressed="String(period === p.value)"
                   @click="setPeriod(p.value)">{{ p.label }}</button>
@@ -363,7 +379,7 @@ onBeforeUnmount(stopClock);
           <p class="chart-empty">No {{ sourceLabel }} reviews in the {{ periodLabel }}.</p>
         </div>
 
-        <div v-if="hasPeriodEvents" class="panel col-span-full">
+        <div v-if="hasPeriodEvents || period === '365'" class="panel col-span-full">
           <h2 class="panel-title flex items-center gap-2.5">
             <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>Daily activity
             <span class="title-tag">{{ sourceLabel }}</span>
@@ -389,14 +405,20 @@ onBeforeUnmount(stopClock);
               </div>
               <div class="heat-grid">
                 <template v-for="w in heat" :key="w.key">
-                  <span v-for="c in w.cells" :key="c.key" class="heat-cell"
-                        :class="'heat-' + heatLevel(c.inRange ? c.count : 0, heatMax)"
-                        :style="{ visibility: c.inRange ? 'visible' : 'hidden' }"
-                        role="img" :aria-label="cellLabel(c)" :title="cellLabel(c)"></span>
+                  <template v-for="c in w.cells" :key="c.key">
+                    <button v-if="c.inRange" type="button" class="heat-cell"
+                            :class="'heat-' + heatLevel(c.count, heatMax)" :data-day="c.key"
+                            :tabindex="c.key === (selectedDay || todayKey) ? 0 : -1"
+                            :aria-label="cellLabel(c)" :title="cellLabel(c)"
+                            @focus="selectedDay = c.key" @click="selectedDay = c.key"
+                            @keydown="moveDay($event, c.date)"></button>
+                    <span v-else></span>
+                  </template>
                 </template>
               </div>
             </div>
           </div>
+          <p v-if="!showTrend" class="panel-text mt-2" role="status">{{ cellLabel(selectedCell) }}</p>
           <div class="heat-footer mt-3 flex flex-wrap items-center justify-between gap-3">
             <p class="panel-note flex items-start gap-2">
               <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
