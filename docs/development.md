@@ -32,3 +32,16 @@ CGO_ENABLED=0 go build -trimpath -o kvr ./cmd/kvr
 ```
 
 See [Architecture](../ARCHITECTURE.md) and [Publishing KVR](releasing.md).
+
+## Regenerate README screenshots
+
+Run these commands from the repository root with the pinned Node version.
+
+```sh
+mise run build
+npm install --prefix .dev/browser --no-fund --no-audit playwright@1.66.0
+.dev/browser/node_modules/.bin/playwright install --only-shell chromium
+NODE_PATH="$PWD/.dev/browser/node_modules" node scripts/screenshots.cjs
+```
+
+Set `CHROMIUM_PATH` to use an existing Chromium executable. The script starts KVR on a temporary loopback port, stops it to populate a disposable SQLite database, then captures the real interface in Chromium. It uses synthetic review history, a fixed browser date and silent speech playback. It replaces the eight PNG files under [docs/screenshots](screenshots/) after all captures succeed. Review the images before committing them.

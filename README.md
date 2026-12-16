@@ -1,8 +1,46 @@
 # KVR · Key-Value Repeater
 
-KVR is a self-hosted flashcard app that runs in your browser. Make a deck of pairs like **Warsaw → Warszawa**, practise in either direction and rate how well you remembered each answer. KVR uses those ratings to decide when to show you the card again.
+[![Latest release](https://img.shields.io/github/v/release/TMateusz1/kvr?label=release)](https://github.com/TMateusz1/kvr/releases/latest)
+[![CI](https://github.com/TMateusz1/kvr/actions/workflows/ci.yml/badge.svg)](https://github.com/TMateusz1/kvr/actions/workflows/ci.yml)
+[![Docker Hub](https://img.shields.io/docker/pulls/tmateusz/kvr?logo=docker&label=Docker%20pulls)](https://hub.docker.com/r/tmateusz/kvr)
 
-**Yes, it’s AI Slop.** AI helped write the app. You can study without an AI account or API key. The optional AI features are off by default.
+**KVR is a self-hosted flashcard app for learning pairs in either direction.** Add *train station → dworzec kolejowy*, practise the Polish translation, then try recalling the English phrase. KVR schedules each direction separately based on how well you remember it.
+
+Run one executable or a Docker container and study in your browser. The interface is built in, your decks and review history live in SQLite, and core study works without external services.
+
+[Install KVR](#run-kvr) · [Screenshots](#screenshots) · [User guide](docs/guide.md) · [Development](docs/development.md)
+
+![KVR Study showing the Polish answer, a daily goal and four recall ratings](docs/screenshots/study.png)
+
+## What you can do
+
+| Task | Features |
+| --- | --- |
+| **Study** | Flip cards, type answers, translate spoken prompts or listen hands-free. Retry difficult cards in the same session. |
+| **Plan reviews** | Choose FSRS or SM-2, set a daily goal and limit how many new cards you introduce. |
+| **Track progress** | Find weak words, filter cards by mastery and plan ahead with a 30-day forecast and a year of activity. |
+| **Manage your collection** | Keep separate accounts and decks, choose voices for each language and download a database backup as admin. |
+
+**Yes, it’s AI Slop.** AI helped write the app. You can study without an AI account or API key. The [optional AI features](#optional-ai-tools) are off by default.
+
+## Screenshots
+
+Select a screenshot for the full-size view. The examples use a sample English–Polish deck.
+
+| Write with typo feedback | Hands-free recall |
+| --- | --- |
+| [![A missing letter highlighted in a typed translation](docs/screenshots/write.png)](docs/screenshots/write.png) | [![Hands-free playback pausing before the answer](docs/screenshots/hands-free.png)](docs/screenshots/hands-free.png) |
+| **Cards and mastery** | **Yearly activity** |
+| [![Vocabulary cards with mastery levels and review dates](docs/screenshots/cards.png)](docs/screenshots/cards.png) | [![Review counts, recall and a 365-day activity heatmap](docs/screenshots/activity.png)](docs/screenshots/activity.png) |
+| **Mistake notebook** | **Review forecast** |
+| [![Two saved translations ready to retry](docs/screenshots/notebook.png)](docs/screenshots/notebook.png) | [![Upcoming reviews and the deck mastery breakdown](docs/screenshots/forecast.png)](docs/screenshots/forecast.png) |
+
+<details>
+<summary>Listen mode on a phone</summary>
+
+<img src="docs/screenshots/mobile.png" width="320" alt="Mobile Listen mode with a Replay button and an answer field">
+
+</details>
 
 ## Run KVR
 
