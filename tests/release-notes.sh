@@ -8,10 +8,28 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 mkdir -p "$tmp/bin"
-printf '#!/usr/bin/env bash\ncat "$RELEASE_LIST"\n' > "$tmp/bin/gh"
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  case "$arg" in
+    repos/{owner}/{repo}/releases*)
+      cat "$RELEASE_LIST"
+      exit 0
+      ;;
+    repos/{owner}/{repo}/commits/*)
+      sha=${arg##*/}
+      awk -v sha="$sha" '$1 == sha { print $2; found = 1; exit } END { if (!found) exit 1 }' "$COMMIT_LOGINS"
+      exit $?
+      ;;
+  esac
+done
+exit 1
+SH
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
 export RELEASE_LIST="$tmp/releases.json"
+export COMMIT_LOGINS="$tmp/commit-logins.txt"
+: > "$COMMIT_LOGINS"
 
 export GIT_CONFIG_GLOBAL=/dev/null
 git init -q -b main "$tmp/repo"
@@ -24,10 +42,12 @@ commit() {
 }
 
 commit Alice 'first commit'
+printf '%s %s\n' "$(git rev-parse HEAD)" alice >> "$COMMIT_LOGINS"
 git tag v1.0.0
 commit Bob 'add feature'
 git tag -a v1.1.0 -m v1.1.0
 commit Carol 'fix bug'
+printf '%s %s\n' "$(git rev-parse HEAD)" carol-gh >> "$COMMIT_LOGINS"
 git tag v1.2.0-rc.1
 git tag v1.9.0
 commit 'Eve & Co' 'fix <script> & `tick` [link](https://example.com)'
@@ -50,7 +70,7 @@ cat > "$RELEASE_LIST" <<'JSON'
 JSON
 
 notes=$(bash "$root/scripts/release-notes.sh" v2.0.0 https://example.com/o/r)
-grep -qF 'fix bug (Carol)' <<< "$notes"
+grep -qF 'fix bug (@carol-gh)' <<< "$notes"
 grep -qF 'fix &lt;script&gt; &amp; \`tick\` \[link\](https://example.com) (Eve &amp; Co)' <<< "$notes"
 grep -qF "](https://example.com/o/r/commit/$head)" <<< "$notes"
 [[ $(grep -c '^- \[' <<< "$notes") == 2 ]]
@@ -63,7 +83,7 @@ done
 
 echo '[]' > "$RELEASE_LIST"
 notes=$(bash "$root/scripts/release-notes.sh" v2.0.0 https://example.com/o/r)
-for present in 'first commit (Alice)' 'add feature (Bob)' 'fix bug (Carol)'; do
+for present in 'first commit (@alice)' 'add feature (Bob)' 'fix bug (@carol-gh)'; do
   grep -qF "$present" <<< "$notes"
 done
 [[ $(grep -c '^- \[' <<< "$notes") == 4 ]]

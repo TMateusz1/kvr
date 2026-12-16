@@ -34,6 +34,9 @@ clean() {
 printf '## Changes\n\n'
 git log -z --format='%H%x00%s%x00%an' "$range" |
   while IFS= read -r -d '' sha && IFS= read -r -d '' subject && IFS= read -r -d '' author; do
+    login=$(gh api "repos/{owner}/{repo}/commits/$sha" --jq '.author.login // empty' </dev/null 2>/dev/null || true)
+    credit=$author
+    [[ -z "$login" ]] || credit="@$login"
     printf -- '- [%s](%s/commit/%s) %s (%s)\n' \
-      "${sha:0:7}" "$repo" "$sha" "$(printf '%s' "$subject" | clean)" "$(printf '%s' "$author" | clean)"
+      "${sha:0:7}" "$repo" "$sha" "$(printf '%s' "$subject" | clean)" "$(printf '%s' "$credit" | clean)"
   done
