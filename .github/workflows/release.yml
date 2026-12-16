@@ -65,7 +65,7 @@ jobs:
           else
             gh release create "$TAG" --verify-tag --draft --title "KVR $TAG" --notes-file "$notes"
           fi
-          gh release upload "$TAG" dist/kvr_"${TAG}"_*.tar.gz dist/SHA256SUMS --clobber
+          gh release upload "$TAG" dist/kvr_"${TAG}"_*.tar.gz dist/kvr_"${TAG}"_*.zip dist/SHA256SUMS --clobber
           docker buildx build --platform linux/amd64,linux/arm64 \
             --build-context binaries=dist/bin \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \

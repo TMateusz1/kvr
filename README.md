@@ -44,13 +44,13 @@ Select a screenshot for the full-size view. The examples use a sample English–
 
 ## Run KVR
 
-Choose **the executable** for a single-file install on macOS or Linux, or **Docker Compose** if you already use Docker. Both open at [http://127.0.0.1:8787](http://127.0.0.1:8787) and store data on your computer. Each installation has its own database by default.
+Choose **the executable** for a single-file install on macOS, Linux or Windows, or **Docker Compose** if you already use Docker. Both open at [http://127.0.0.1:8787](http://127.0.0.1:8787) and store data on your computer. Each installation has its own database by default.
 
-### macOS or Linux
+### macOS, Linux or Windows
 
 1. Download the archive for your computer from [GitHub Releases](https://github.com/TMateusz1/kvr/releases/latest).
-2. Extract it and open a terminal in the folder containing `kvr`.
-3. Run `./kvr`. Leave the terminal open and save the admin password printed on first launch.
+2. Extract it and open a terminal in the folder containing `kvr` (or `kvr.exe` on Windows).
+3. Run `./kvr` (or `.\kvr.exe` on Windows). Leave the terminal open and save the admin password printed on first launch.
 
 | Computer | Look for in the filename |
 | --- | --- |
@@ -58,8 +58,10 @@ Choose **the executable** for a single-file install on macOS or Linux, or **Dock
 | Mac with Intel | `darwin` and `amd64` |
 | Linux on Intel or AMD | `linux` and `amd64` |
 | Linux on 64-bit ARM | `linux` and `arm64` |
+| Windows on Intel or AMD | `windows` and `amd64` |
+| Windows on 64-bit ARM | `windows` and `arm64` |
 
-The macOS executable is unsigned. Press **Ctrl+C** in the terminal to stop KVR. Run `./kvr` again to resume.
+The macOS and Windows executables are unsigned. Press **Ctrl+C** in the terminal to stop KVR. Run it again to resume.
 
 ### Docker Compose
 
@@ -69,7 +71,7 @@ Save [compose.yaml](compose.yaml) and [.env.example](.env.example) in the same f
 cp .env.example .env
 ```
 
-Open `.env` and uncomment `KVR_IMAGE=tmateusz/kvr:v0.6.1` to use the published image. Then start KVR and read the first-run password from the logs.
+Open `.env` and uncomment `KVR_IMAGE=tmateusz/kvr:v0.8.0` to use the published image. Then start KVR and read the first-run password from the logs.
 
 ```sh
 docker compose pull kvr

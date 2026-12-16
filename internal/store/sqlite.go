@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -57,8 +58,7 @@ func openDB(path string) (*sql.DB, error) {
 
 	q.Add("_pragma", "synchronous(FULL)")
 	q.Add("_pragma", "foreign_keys(ON)")
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}
-	db, err := sql.Open("sqlite", dsn.String())
+	db, err := sql.Open("sqlite", sqliteDSN(filepath.ToSlash(path), q))
 	if err != nil {
 		return nil, err
 	}
@@ -70,6 +70,23 @@ func openDB(path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return db, nil
+}
+
+// sqliteDSN builds a SQLite file URI from a forward-slash absolute path,
+// covering Unix paths, Windows drive-letter paths and UNC paths.
+func sqliteDSN(slashed string, q url.Values) string {
+	dsn := url.URL{Scheme: "file", RawQuery: q.Encode()}
+	if rest, ok := strings.CutPrefix(slashed, "//"); ok {
+		host, p, _ := strings.Cut(rest, "/")
+		dsn.Host = host
+		dsn.Path = "/" + p
+	} else {
+		if !strings.HasPrefix(slashed, "/") {
+			slashed = "/" + slashed
+		}
+		dsn.Path = slashed
+	}
+	return dsn.String()
 }
 
 // Check compatibility before changing a file's journal or schema.

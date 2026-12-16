@@ -82,6 +82,7 @@ func TestSchedulerSettings(t *testing.T) {
 func TestLoadHomeFallback(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("XDG_DATA_HOME", "")
 
