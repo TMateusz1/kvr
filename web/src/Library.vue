@@ -112,6 +112,30 @@ async function remove(id) {
   cards.value = cards.value.filter(card => card.id !== id)
   notify('Card deleted')
 }
+async function suspendCard(id, suspended) {
+  const card = replaceCard(await api.suspend(id, suspended))
+  notify(suspended ? 'Card suspended' : 'Card unsuspended')
+  return card
+}
+async function buryCard(id, until = 0) {
+  const card = replaceCard(await api.bury(id, until))
+  notify('Card buried until tomorrow')
+  return card
+}
+async function bulkCards(ids, action, targetDeckId = 0) {
+  const res = await api.bulkCards(ids, action, targetDeckId)
+  if (action === 'delete') {
+    const removed = new Set(ids)
+    cards.value = cards.value.filter(card => !removed.has(card.id))
+    notify(`${res.affected} card(s) deleted`)
+  } else {
+    const updated = new Map(res.cards.map(card => [card.id, card]))
+    cards.value = cards.value.map(card => updated.get(card.id) || card).sort(dueOrder)
+    const verb = { move: 'moved', suspend: 'suspended', unsuspend: 'unsuspended' }[action] || action
+    notify(`${res.affected} card(s) ${verb}`)
+  }
+  return res
+}
 async function savePath(path) {
   settings.value = await api.savePath(path)
   notify('Path saved. Restart KVR to switch databases.')
@@ -120,6 +144,11 @@ async function savePath(path) {
 async function saveAI(options) {
   settings.value = await api.saveAI(options)
   notify('AI settings saved')
+}
+
+async function saveScheduler(scheduler) {
+  settings.value = await api.saveScheduler(scheduler)
+  notify(`Scheduler updated to ${scheduler.toUpperCase()}`)
 }
 
 const history = ref([])
@@ -134,11 +163,14 @@ function settle(write) {
 function record(event) {
   history.value.push(event)
 }
-// Scheduled reviews only return the card. The scheduler saves due as the review
-// time plus the interval in days, or ten minutes when Again clears it, so the
-// server's own timestamp is recovered exactly rather than guessed from the clock.
-function scheduledAt(card) {
-  return card.due - (card.interval * 86400 || 600)
+// Recover the server's review timestamp from lastReview when set, otherwise
+// due minus the interval in days (ten minutes when Again clears it).
+function scheduledAt(card, reverse = false) {
+  const last = reverse ? card.revLastReview : card.lastReview
+  if (last > 0) return last
+  const due = reverse ? card.revDue : card.due
+  const interval = reverse ? card.revInterval : card.interval
+  return due - (interval * 86400 || 600)
 }
 async function loadStats() {
   while (true) {
@@ -155,9 +187,9 @@ async function loadStats() {
     return server
   }
 }
-async function reviewCard(id, rating) {
-  const card = replaceCard(await api.review(id, rating))
-  record({ cardId: id, deckId: card.deckId, at: scheduledAt(card), rating })
+async function reviewCard(id, rating, reverse = false) {
+  const card = replaceCard(await api.review(id, rating, reverse))
+  record({ cardId: id, deckId: card.deckId, at: scheduledAt(card, reverse), rating, ...(reverse ? { reverse: true } : {}) })
   return card
 }
 async function practiceCard(id, rating, mode) {
@@ -166,7 +198,7 @@ async function practiceCard(id, rating, mode) {
   return event
 }
 // The catch copy keeps rejections handled because only a waiting load reads it.
-const review = (id, rating) => settle(reviewCard(id, rating))
+const review = (id, rating, reverse = false) => settle(reviewCard(id, rating, reverse))
 const practice = (id, rating, mode) => settle(practiceCard(id, rating, mode))
 provide('history', computed(() => history.value.filter(event => event.deckId === deckId.value)))
 provide('practice', practice)
@@ -241,13 +273,16 @@ onMounted(load)
     </div>
     <DeckEditor ref="deckEditor" @saved="saveDeck" />
     <Study v-if="deck" :key="`study-${deckId}`" :active="view === 'study'" :cards="deckCards" :ai-enabled="aiEnabled" :review="review"
+           :deck="deck" :suspend="suspendCard" :bury="buryCard"
            @add="openEditor()" @browse="view = 'cards'" @error="report" />
     <Cards v-if="deck" :key="`cards-${deckId}`" :deck="deck" @edit-deck="deckEditor.open(deck)"
            :active="view === 'cards'" :cards="deckCards" :ai-enabled="aiEnabled" :remove="remove"
+           :decks="decks" :bulk="bulkCards" :suspend="suspendCard"
            @generated="addGenerated" @edit="openEditor" @add="openEditor()" @error="report" />
     <Stats v-if="deck" :key="`stats-${deckId}`" :deck-id="deckId"
            :active="view === 'stats'" :cards="deckCards" :ai-enabled="aiEnabled" :load="loadStats" @error="report" />
-    <Settings v-if="user.admin && view === 'settings' && settings" :settings="settings" :save="savePath" :save-ai="saveAI" @error="report" />
+    <Settings v-if="user.admin && view === 'settings' && settings" :settings="settings" :save="savePath" :save-ai="saveAI"
+              :save-scheduler="saveScheduler" @error="report" />
     <CardEditor v-if="deck" ref="editor" :decks="decks" :deck-id="deckId" :save="save" />
   </main>
   <main v-else class="mx-auto mt-10 max-w-[520px] px-5">

@@ -1,10 +1,12 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
+import { api } from './api';
 
 const props = defineProps({
   settings: { type: Object, default: null },
   saveAi: { type: Function, required: true },
   save: { type: Function, required: true },
+  saveScheduler: { type: Function, required: true },
 });
 const emit = defineEmits(['error']);
 
@@ -34,6 +36,52 @@ async function savePath() {
     emit('error', err.message);
   } finally {
     saving.value = false;
+  }
+}
+
+const downloadingBackup = ref(false);
+// Fetch to a blob so error responses surface as toasts instead of navigating away.
+async function downloadBackup() {
+  if (downloadingBackup.value) return;
+  downloadingBackup.value = true;
+  try {
+    const response = await fetch(api.backupUrl, { credentials: 'same-origin' });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(data?.error || 'Backup failed');
+    }
+    const match = (response.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)"?/);
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = match ? match[1] : 'kvr-backup.db';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    emit('error', err.message);
+  } finally {
+    downloadingBackup.value = false;
+  }
+}
+
+const scheduler = ref(props.settings?.scheduler || 'sm2');
+const savingScheduler = ref(false);
+watch(
+  () => props.settings?.scheduler,
+  (value) => { scheduler.value = value || 'sm2'; },
+);
+
+async function saveSchedulerChoice() {
+  if (savingScheduler.value) return;
+  savingScheduler.value = true;
+  try {
+    await props.saveScheduler(scheduler.value);
+  } catch (err) {
+    emit('error', err.message);
+  } finally {
+    savingScheduler.value = false;
   }
 }
 
@@ -88,6 +136,16 @@ async function saveAISettings() {
           <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
           Path overridden by <code>-db</code> flag or <code>KVR_DB</code> — the path is read-only.
         </p>
+        <div class="mt-4 flex flex-col items-start gap-2.5">
+          <button type="button" id="backup-download-btn" class="btn btn-primary"
+                  :disabled="downloadingBackup" @click="downloadBackup">
+            <svg class="icon" aria-hidden="true"><use href="#i-db"/></svg><span>Download backup</span>
+          </button>
+          <p class="panel-note flex items-start gap-2">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+            Creates a consistent SQLite snapshot while KVR stays running.
+          </p>
+        </div>
       </div>
 
       <div class="panel">
@@ -151,6 +209,28 @@ async function saveAISettings() {
         <p v-else-if="settings.ai.keySet" class="panel-text">Turning AI off keeps your key in the local config file.</p>
         <button id="ai-save" type="submit" class="btn btn-primary" :disabled="savingAI">
           <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Save AI settings
+        </button>
+      </form>
+
+      <form class="panel col-span-full" @submit.prevent="saveSchedulerChoice">
+        <h2 class="panel-title flex items-center gap-2.5"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>Spaced repetition scheduler</h2>
+        <p class="panel-text">
+          Choose the algorithm behind future review intervals. Cards keep their current schedule until the next review.
+        </p>
+        <div class="mb-4 flex flex-col gap-2.5">
+          <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm">
+            <input id="scheduler-sm2" v-model="scheduler" type="radio" name="scheduler" value="sm2"
+                   class="mt-0.5 size-4 accent-orange" :disabled="savingScheduler">
+            <span><strong>SM-2 (Classic)</strong> — Simple ease-based intervals (1d / 3d / 5d).</span>
+          </label>
+          <label class="inline-flex cursor-pointer items-start gap-2.5 text-sm">
+            <input id="scheduler-fsrs" v-model="scheduler" type="radio" name="scheduler" value="fsrs"
+                   class="mt-0.5 size-4 accent-orange" :disabled="savingScheduler">
+            <span><strong>FSRS (Adaptive)</strong> — Memory-model scheduler that uses your review history to tune intervals.</span>
+          </label>
+        </div>
+        <button id="scheduler-save-btn" type="submit" class="btn btn-primary" :disabled="savingScheduler">
+          <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Save scheduler
         </button>
       </form>
 

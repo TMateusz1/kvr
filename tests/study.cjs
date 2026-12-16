@@ -48,6 +48,24 @@ async function study(browser, url, moonId) {
   await input.waitFor();
   assert.equal(await term.textContent(), 'Tokyo');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const rowBoxes = await page.evaluate(() =>
+    ['#study-options-btn', '#study-direction', '#study-mode']
+      .map(sel => document.querySelector(sel).getBoundingClientRect()));
+  assert(rowBoxes.every(b => b.width > 0 && b.height > 0));
+  assert(Math.max(...rowBoxes.map(b => b.top)) < Math.min(...rowBoxes.map(b => b.bottom)));
+  const options = page.locator('#study-options');
+  assert(await options.isHidden());
+  const progressBefore = await page.textContent('#progress-count');
+  await input.fill('Nippon');
+  await page.click('#study-options-btn');
+  await options.waitFor({ state: 'visible' });
+  await options.getByText('Accept alternative answers').waitFor({ state: 'visible' });
+  await options.getByText('Allow minor typos and accent differences').waitFor({ state: 'visible' });
+  await key('Escape');
+  await options.waitFor({ state: 'hidden' });
+  assert.equal(await input.inputValue(), 'Nippon');
+  assert.equal(await page.textContent('#progress-count'), progressBefore);
+  assert.equal(await term.textContent(), 'Tokyo');
   await input.fill('Japan');
   await key('Enter');
   assert.equal(await result(), 'correct');
@@ -62,8 +80,11 @@ async function study(browser, url, moonId) {
   const events = await (await statsResponse).json();
   assert(Array.isArray(events));
   assert.equal(events.length, 4);
+  assert.deepEqual(events.map(event => event.reverse), [undefined, undefined, undefined, true]);
   for (const event of events) {
-    assert.deepEqual(Object.keys(event).sort(), ['at', 'cardId', 'deckId', 'rating']);
+    const keys = ['at', 'cardId', 'deckId', 'rating'];
+    if (event.reverse) keys.push('reverse');
+    assert.deepEqual(Object.keys(event).sort(), keys);
     assert(Number.isInteger(event.at));
     assert(Number.isInteger(event.rating) && event.rating >= 1 && event.rating <= 4);
   }
@@ -120,6 +141,8 @@ async function decks(browser, url) {
   await tab('cards');
   await page.click('#new-deck-btn');
   await page.fill('#deck-title-input', 'Chemistry');
+  await page.fill('#deck-key-lang-input', 'en-US');
+  await page.fill('#deck-value-lang-input', 'pl-PL');
   await page.fill('#deck-description-input', 'Element to symbol');
   await page.click('#deck-save-btn');
   await page.getByText('Element to symbol', { exact: true }).waitFor();
@@ -134,9 +157,36 @@ async function decks(browser, url) {
   await page.click('#card-save-btn');
   await page.locator('#cards-list .card-term').filter({ hasText: 'Silver' }).waitFor();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.addInitScript(() => {
+    window.previews = [];
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    Object.defineProperty(window, 'speechSynthesis', { value: {
+      cancel() {},
+      getVoices: () => [
+        { name: 'Alex', lang: 'en-US', voiceURI: 'alex' },
+        { name: 'Ewa', lang: 'pl-PL', voiceURI: 'ewa' },
+      ],
+      speak: u => window.previews.push([u.text, u.voice.name]),
+    } });
+  });
   await page.reload();
   await page.waitForSelector('#card-term:not(:empty)');
   assert.equal(await page.textContent('#card-term'), 'Silver');
+  await page.click('#study-options-btn');
+  const keyVoice = page.getByLabel('Key voice (en-US)');
+  const valueVoice = page.getByLabel('Value voice (pl-PL)');
+  await keyVoice.selectOption('alex');
+  await valueVoice.selectOption('ewa');
+  assert.deepEqual(await page.evaluate(() => window.previews), [['Silver', 'Alex'], ['Ewa', 'Ewa']]);
+  await page.keyboard.press('Escape');
+  await page.selectOption('#study-direction', 'reverse');
+  await page.reload();
+  await page.waitForSelector('#card-term:not(:empty)');
+  assert.equal(await page.textContent('#card-term'), 'Ag');
+  await page.click('#study-options-btn');
+  assert.equal(await keyVoice.inputValue(), 'alex');
+  assert.equal(await valueVoice.inputValue(), 'ewa');
+  await page.click('#study-options button.btn-primary');
   await tab('stats');
   await page.getByText('No activity yet', { exact: true }).waitFor();
   await tab('cards');

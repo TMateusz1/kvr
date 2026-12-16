@@ -65,6 +65,13 @@ module.exports = async function ai(browser, url) {
     assert.equal(await page.getAttribute('#flashcard', 'aria-pressed'), 'false');
     await page.selectOption('#study-direction', 'reverse');
     await page.getByText(replies[0]).waitFor({ state: 'hidden' });
+    await page.route('**/api/ai/explain', route => route.fulfill({ json: { text: 'Check the country.' } }));
+    await page.fill('#answer-input', 'Incorrect country');
+    await page.click('#answer-check-btn');
+    const explanation = page.waitForRequest(req => req.url().endsWith('/api/ai/explain'));
+    await page.click('#ai-explain');
+    assert.equal((await explanation).postDataJSON().reverse, true);
+    await page.getByText('Check the country.').waitFor();
     await tab('stats');
     await page.waitForSelector('#ai-summary');
     assert.equal(calls.length, 1);

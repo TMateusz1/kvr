@@ -2,7 +2,12 @@
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { fmtDue, now } from './time.js';
-import { practicePool, endlessPick } from './practice.js';
+import { practicePool, endlessPick, isActiveCard } from './practice.js';
+import { evaluateAnswer, normalizeAnswer } from './writeMatch.js';
+import {
+  ttsSupported, speak, stopSpeaking, listVoices, activeVoice,
+  getPreferredVoiceURI, setPreferredVoiceURI, onVoicesChanged,
+} from './tts.js';
 import AiResponse from './AiResponse.vue';
 import { api } from './api';
 import WordStats from './WordStats.vue';
@@ -10,9 +15,12 @@ import PracticeMenu from './PracticeMenu.vue';
 
 const props = defineProps({
   aiEnabled: Boolean,
+  deck: { type: Object, default: null },
   cards: { type: Array, required: true },
   active: { type: Boolean, default: false },
   review: { type: Function, required: true },
+  suspend: { type: Function, default: null },
+  bury: { type: Function, default: null },
 });
 
 const emit = defineEmits(['add', 'browse', 'error']);
@@ -23,15 +31,28 @@ const practiceFn = inject('practice');
 const PREFS_KEY = 'kvr.study-prefs';
 const direction = ref('forward');
 const mode = ref('reveal');
+const allowAlternatives = ref(true);
+const typoTolerance = ref(true);
+const autoSpeak = ref(false);
+const studyOptions = ref(null);
 try {
   const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
   if (prefs.direction === 'reverse' || prefs.direction === 'pl-en') direction.value = 'reverse';
   if (prefs.mode === 'reveal' || prefs.mode === 'write') mode.value = prefs.mode;
+  if (typeof prefs.allowAlternatives === 'boolean') allowAlternatives.value = prefs.allowAlternatives;
+  if (typeof prefs.typoTolerance === 'boolean') typoTolerance.value = prefs.typoTolerance;
+  if (typeof prefs.autoSpeak === 'boolean') autoSpeak.value = prefs.autoSpeak;
 } catch { /* corrupted or unavailable storage falls back to defaults */ }
 
 function savePrefs() {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ direction: direction.value, mode: mode.value }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({
+      direction: direction.value,
+      mode: mode.value,
+      allowAlternatives: allowAlternatives.value,
+      typoTolerance: typoTolerance.value,
+      autoSpeak: autoSpeak.value,
+    }));
   } catch { /* storage unavailable (private mode) — preferences stay session-only */ }
 }
 
@@ -41,16 +62,67 @@ const busy = ref(false);
 const typed = ref('');
 const feedbackResult = ref('');
 const feedbackText = ref('');
+const evaluation = ref(null);
+const submittedAnswer = ref('');
 const flashcard = ref(null);
 const flashcardInner = ref(null);
 const answerInput = ref(null);
 
-const normalizeAnswer = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 const isWrite = computed(() => mode.value === 'write');
 // Reverse practice flips the shown direction without touching saved preferences.
 const reversed = computed(() => (direction.value === 'reverse') !== (session.value?.mode === 'reverse'));
 const promptOf = (c) => (reversed.value ? c.translation : c.term);
 const answerOf = (c) => (reversed.value ? c.term : c.translation);
+const isEligible = isActiveCard;
+const dueOf = (c) => (reversed.value ? (c.revDue ?? c.due) : c.due);
+const feedbackDiff = computed(() => (
+  evaluation.value && (feedbackResult.value === 'almost' || feedbackResult.value === 'incorrect')
+    ? evaluation.value.diff : []
+));
+
+const ttsOk = ttsSupported();
+const voicesTick = ref(0);
+const stopVoicesWatch = onVoicesChanged(() => { voicesTick.value += 1; });
+const frontLang = computed(() => (reversed.value ? props.deck?.valueLang : props.deck?.keyLang));
+const backLang = computed(() => (reversed.value ? props.deck?.keyLang : props.deck?.valueLang));
+const activeLang = computed(() => (flipped.value ? backLang.value : frontLang.value));
+const activeSideLabel = computed(() => (flipped.value ? backLabel.value : frontLabel.value));
+// Preferences are shared by language, independent of review direction.
+const voiceFields = computed(() => {
+  void voicesTick.value;
+  const key = props.deck?.keyLang || '';
+  const value = props.deck?.valueLang || '';
+  const sides = key.toLowerCase() === value.toLowerCase()
+    ? [{ label: 'Key and value', lang: key }]
+    : [{ label: 'Key', lang: key }, { label: 'Value', lang: value }];
+  return sides.map(({ label, lang }, index) => {
+    const voices = listVoices(lang);
+    const preferred = getPreferredVoiceURI(lang);
+    return {
+      id: index === 0 ? 'study-voice-key' : 'study-voice-value',
+      label, lang, voices,
+      selected: voices.some(v => (v.voiceURI || v.name) === preferred) ? preferred : '',
+      name: activeVoice(lang)?.name || '',
+    };
+  });
+});
+const activeVoiceField = computed(() =>
+  showingValue.value && voiceFields.value.length > 1 ? voiceFields.value[1] : voiceFields.value[0]
+);
+const resolvedVoiceName = computed(() => activeVoiceField.value.name);
+function onVoiceChange(field, uri) {
+  const visible = field === activeVoiceField.value;
+  setPreferredVoiceURI(field.lang, uri);
+  voicesTick.value += 1;
+  if (!currentCard.value) return;
+  // Preview the other voice without reading a hidden answer.
+  if (visible) speakActive();
+  else speak(activeVoice(field.lang)?.name, field.lang);
+}
+function speakActive() {
+  if (flipped.value) speak(answer.value, backLang.value);
+  else speak(prompt.value, frontLang.value);
+}
 
 const currentCard = computed(() => {
   const s = session.value;
@@ -80,7 +152,7 @@ const isEndless = computed(() => !!session.value && session.value.mode === 'endl
 
 // Ticks while the tab is active so idle panels notice cards becoming due.
 const clock = ref(now());
-const dueNowCount = computed(() => props.cards.filter((c) => c.due <= clock.value).length);
+const dueNowCount = computed(() => props.cards.filter((c) => isEligible(c, clock.value) && dueOf(c) <= clock.value).length);
 
 const PRACTICE_LABELS = {
   weak: 'Weak cards',
@@ -141,20 +213,22 @@ const emptyTitle = computed(() => {
 });
 const emptyText = computed(() => {
   if (props.cards.length === 0) return 'Create your first flashcard to start learning.';
-  const t = clock.value;
-  const dueCount = props.cards.filter((c) => c.due <= t).length;
-  if (dueCount > 0) {
-    return `${dueCount} card${dueCount === 1 ? '' : 's'} came due while you were here. Resume studying or warm up with bonus practice.`;
+  if (dueNowCount.value > 0) {
+    return `${dueNowCount.value} card${dueNowCount.value === 1 ? '' : 's'} came due while you were here. Resume studying or warm up with bonus practice.`;
   }
-  const next = props.cards.reduce((min, c) => Math.min(min, c.due), Infinity);
+  const next = props.cards.filter((c) => isEligible(c, clock.value)).reduce((min, c) => Math.min(min, dueOf(c)), Infinity);
+  if (next === Infinity) return 'Nothing is due right now. Every card is suspended or buried.';
   return `Nothing is due right now. Next review ${fmtDue(next)} · ${props.cards.length} card${props.cards.length === 1 ? '' : 's'} in your deck.`;
 });
 
 function resetAttempt() {
+  stopSpeaking();
   flipped.value = false;
   typed.value = '';
   feedbackResult.value = '';
   feedbackText.value = '';
+  evaluation.value = null;
+  submittedAnswer.value = '';
   nextTick(() => {
     // Finish instantly so the next answer never flashes during a reverse flip.
     if (flashcardInner.value) flashcardInner.value.getAnimations().forEach((a) => a.finish());
@@ -167,7 +241,7 @@ function focusTarget() {
 }
 
 function pickEndless(previousId) {
-  const card = endlessPick(props.cards, history.value, now(), previousId);
+  const card = endlessPick(props.cards, history.value, now(), previousId, Math.random, reversed.value);
   if (!card) {
     session.value = null;
     return;
@@ -179,18 +253,18 @@ function pickEndless(previousId) {
 function startSession(sessionMode) {
   const t = now();
   clock.value = t;
-  let ids;
-  if (sessionMode === 'due') ids = props.cards.filter((c) => c.due <= t).map((c) => c.id);
-  else if (sessionMode === 'endless') ids = [];
-  else ids = practicePool(sessionMode, props.cards, history.value, t).map((c) => c.id);
+  // Assign the mode first so dueOf/reversed see the new session's direction.
   session.value = {
     mode: sessionMode,
-    ids,
+    ids: [],
     pos: 0,
     counts: { 1: 0, 2: 0, 3: 0, 4: 0 },
     currentId: null,
     lastId: null,
   };
+  const s = session.value;
+  if (sessionMode === 'due') s.ids = props.cards.filter((c) => isEligible(c, t) && dueOf(c) <= t).map((c) => c.id);
+  else if (sessionMode !== 'endless') s.ids = practicePool(sessionMode, props.cards, history.value, t, Math.random, reversed.value).map((c) => c.id);
   if (sessionMode === 'endless') pickEndless(null);
   resetAttempt();
 }
@@ -211,19 +285,9 @@ function flip() {
   flipped.value = !flipped.value;
 }
 
-function revealAnswer(result, submitted) {
-  const card = currentCard.value;
-  if (!card) return;
-  const expected = answerOf(card);
-  const messages = {
-    correct: `Correct — “${submitted}”.`,
-    incorrect: `Incorrect. You wrote “${submitted}” — the answer is “${expected}”.`,
-    skipped: submitted
-      ? `Skipped. You wrote “${submitted}” — the answer is “${expected}”.`
-      : `Skipped. The answer is “${expected}”.`,
-  };
-  feedbackResult.value = result;
-  feedbackText.value = messages[result];
+function revealFeedback(status, text) {
+  feedbackResult.value = status;
+  feedbackText.value = text;
   flipped.value = true;
   // Move focus off the input so 1–4 reach the rating shortcuts.
   if (flashcard.value) flashcard.value.focus({ preventScroll: true });
@@ -236,13 +300,34 @@ function checkAnswer() {
     if (answerInput.value) answerInput.value.focus();
     return;
   }
-  const correct = normalizeAnswer(submitted) === normalizeAnswer(answerOf(currentCard.value));
-  revealAnswer(correct ? 'correct' : 'incorrect', submitted);
+  const expected = answerOf(currentCard.value);
+  const result = evaluateAnswer(submitted, expected, {
+    allowAlternatives: allowAlternatives.value,
+    ignoreParens: allowAlternatives.value,
+    typoTolerance: typoTolerance.value,
+  });
+  evaluation.value = result;
+  submittedAnswer.value = submitted;
+  let text;
+  if (result.status === 'correct') {
+    if (result.reason === 'alternative') text = `Correct — “${submitted}” matches “${result.matchedTarget}”.`;
+    else if (result.reason === 'parens') text = `Correct — “${submitted}” (parenthetical hint ignored).`;
+    else text = `Correct — “${submitted}”.`;
+  } else if (result.status === 'almost') {
+    text = result.reason === 'diacritic' ? 'Almost right — missing accent/diacritic.' : 'Almost right — minor typo.';
+  } else {
+    text = `Incorrect. You wrote “${submitted}” — the answer is “${expected}”.`;
+  }
+  revealFeedback(result.status, text);
 }
 
 function skip() {
   if (!isWrite.value || flipped.value || !currentCard.value) return;
-  revealAnswer('skipped', typed.value.trim());
+  const submitted = typed.value.trim();
+  const expected = answerOf(currentCard.value);
+  revealFeedback('skipped', submitted
+    ? `Skipped. You wrote “${submitted}” — the answer is “${expected}”.`
+    : `Skipped. The answer is “${expected}”.`);
 }
 
 async function rate(rating) {
@@ -251,14 +336,18 @@ async function rate(rating) {
   if (!card || !s || !flipped.value || busy.value) return;
   busy.value = true;
   try {
-    if (s.mode === 'due') await props.review(card.id, rating);
+    if (s.mode === 'due') await props.review(card.id, rating, reversed.value);
     else await practiceFn(card.id, rating, s.mode);
     s.counts[rating] += 1;
     s.pos += 1;
     if (s.mode === 'endless') s.lastId = card.id;
     clock.value = now();
-    // Newly due cards outrank bonus practice, so switch queues between ratings.
-    if (s.mode !== 'due' && props.cards.some((c) => c.due <= clock.value)) {
+    // Newly due cards outrank bonus practice. Judge by the saved direction,
+    // since the due queue ignores a reverse-practice flip.
+    const dueReverse = direction.value === 'reverse';
+    const newlyDue = props.cards.some((c) => isEligible(c, clock.value)
+      && (dueReverse ? (c.revDue ?? c.due) : c.due) <= clock.value);
+    if (s.mode !== 'due' && newlyDue) {
       startSession('due');
     } else if (s.mode === 'endless') {
       pickEndless(card.id);
@@ -272,7 +361,64 @@ async function rate(rating) {
   }
 }
 
+function dropFromQueue(cardId) {
+  const s = session.value;
+  if (!s) return;
+  if (s.mode === 'endless') {
+    s.lastId = cardId;
+    pickEndless(cardId);
+    return;
+  }
+  const idx = s.ids.indexOf(cardId);
+  if (idx !== -1) {
+    s.ids.splice(idx, 1);
+    if (idx < s.pos) s.pos -= 1;
+  }
+  resetAttempt();
+  nextTick(() => {
+    if (props.active && currentCard.value) focusTarget();
+  });
+}
+
+async function buryCard() {
+  const card = currentCard.value;
+  if (!card || !props.bury || busy.value) return;
+  busy.value = true;
+  try {
+    const until = Math.floor(new Date(new Date().setHours(24, 0, 0, 0)).getTime() / 1000);
+    await props.bury(card.id, until);
+    dropFromQueue(card.id);
+  } catch (e) {
+    emit('error', e.message);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function suspendCard() {
+  const card = currentCard.value;
+  if (!card || !props.suspend || busy.value) return;
+  busy.value = true;
+  try {
+    await props.suspend(card.id, true);
+    dropFromQueue(card.id);
+  } catch (e) {
+    emit('error', e.message);
+  } finally {
+    busy.value = false;
+  }
+}
+
 watch(currentCard, resetAttempt);
+
+// A direction change re-schedules the due queue against the other side's dates.
+watch(direction, () => {
+  if (session.value?.mode === 'due') startSession('due');
+});
+
+watch(flipped, (on) => {
+  if (on && autoSpeak.value && ttsOk) speak(answer.value, backLang.value);
+});
 
 let clockTimer = null;
 function stopClock() {
@@ -291,7 +437,7 @@ watch(() => props.active, (active) => {
   if (isWrite.value && !flipped.value && currentCard.value) nextTick(focusTarget);
 }, { immediate: true });
 
-watch([direction, mode], savePrefs);
+watch([direction, mode, allowAlternatives, typoTolerance, autoSpeak], savePrefs);
 
 watch([reversed, mode], () => {
   resetAttempt();
@@ -354,29 +500,72 @@ function onKeydown(e) {
 startSession('due');
 
 useEventListener(document, 'keydown', onKeydown);
-onBeforeUnmount(stopClock);
+onBeforeUnmount(() => {
+  stopClock();
+  stopSpeaking();
+  stopVoicesWatch();
+});
 </script>
 
 <template>
   <section id="view-study" class="relative flex min-h-[calc(100vh_-_56px)] flex-col overflow-hidden"
            aria-label="Study" :hidden="!active">
     <div class="study-column mx-auto flex w-full max-w-[710px] flex-col gap-[22px] px-5 pb-8 pt-5">
-      <div class="study-controls flex flex-wrap items-end gap-x-4 gap-y-3">
-        <div class="control-field flex flex-col gap-1.5">
-          <label for="study-direction">Direction</label>
-          <select id="study-direction" v-model="direction" autocomplete="off">
-            <option value="forward">Key → Value</option>
-            <option value="reverse">Value → Key</option>
-          </select>
-        </div>
-        <div class="control-field flex flex-col gap-1.5">
-          <label for="study-mode">Mode</label>
-          <select id="study-mode" v-model="mode" autocomplete="off">
-            <option value="reveal">Reveal</option>
-            <option value="write">Write</option>
-          </select>
-        </div>
+      <div class="study-controls flex items-center gap-2">
+        <select id="study-direction" v-model="direction" aria-label="Direction" autocomplete="off">
+          <option value="forward">Key → Value</option>
+          <option value="reverse">Value → Key</option>
+        </select>
+        <select id="study-mode" v-model="mode" aria-label="Mode" autocomplete="off">
+          <option value="reveal">Reveal</option>
+          <option value="write">Write</option>
+        </select>
+        <button v-if="ttsOk || isWrite" id="study-options-btn" type="button" class="btn btn-ghost ml-auto"
+                aria-label="Study options" aria-haspopup="dialog" @keydown.space.stop @click="studyOptions.showModal()">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>
+          </svg>
+          <span>Options</span>
+        </button>
       </div>
+
+      <dialog id="study-options" ref="studyOptions" class="dialog dialog-sm" aria-labelledby="study-options-title">
+        <form method="dialog" class="flex flex-col gap-5">
+          <div class="dialog-head flex items-center justify-between">
+            <h2 id="study-options-title">Study options</h2>
+            <button type="submit" class="icon-btn" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+          </div>
+          <fieldset v-if="ttsOk">
+            <legend>Pronunciation</legend>
+            <div v-for="field in voiceFields" :key="field.label" class="control-field flex min-w-0 flex-col gap-2 mb-3">
+              <label :for="field.id">
+                {{ field.label }} voice{{ field.lang ? ` (${field.lang})` : '' }}
+              </label>
+              <select :id="field.id" :value="field.selected"
+                      :disabled="!field.voices.length" autocomplete="off" @change="onVoiceChange(field, $event.target.value)">
+                <option value="">{{ field.voices.length ? 'Auto' : 'Browser default' }}{{ field.name && !field.selected ? ` (${field.name})` : '' }}</option>
+                <option v-for="v in field.voices" :key="v.voiceURI || v.name" :value="v.voiceURI || v.name">
+                  {{ v.name }} · {{ v.lang }}{{ v.localService ? ' (local)' : ' (online)' }}
+                </option>
+              </select>
+            </div>
+            <label class="study-toggle">
+              <input type="checkbox" v-model="autoSpeak"> Auto-speak answers
+            </label>
+          </fieldset>
+          <fieldset v-if="isWrite">
+            <legend>Answer matching</legend>
+            <label class="study-toggle">
+              <input type="checkbox" v-model="allowAlternatives">
+              <span>Accept alternative answers<small>Ignore hints in parentheses.</small></span>
+            </label>
+            <label class="study-toggle">
+              <input type="checkbox" v-model="typoTolerance"> Allow minor typos and accent differences
+            </label>
+          </fieldset>
+          <button type="submit" class="btn btn-primary self-end">Done</button>
+        </form>
+      </dialog>
 
       <div id="practice-bar" class="practice-bar flex items-center gap-3" :hidden="!isPractice || !currentCard">
         <svg class="icon practice-bar-icon" aria-hidden="true"><use href="#i-study"/></svg>
@@ -391,7 +580,11 @@ onBeforeUnmount(stopClock);
 
       <div id="study-progress" class="flex flex-col gap-2" :hidden="!currentCard">
         <div class="progress-text flex justify-between">
-          <span id="progress-label">{{ progressLabel }}</span>
+          <span class="inline-flex items-center gap-2">
+            <span id="progress-label">{{ progressLabel }}</span>
+            <span v-if="currentCard && currentCard.leech" class="leech-badge"
+                  title="Repeatedly missed — consider editing or suspending">Leech</span>
+          </span>
           <span id="progress-count" class="progress-count">{{ progressCount }}</span>
         </div>
         <div id="progress-track" class="progress-track" role="progressbar" aria-label="Session progress"
@@ -417,6 +610,17 @@ onBeforeUnmount(stopClock);
             </span>
           </span>
         </button>
+
+        <div v-if="ttsOk" class="speak-controls absolute left-3 top-3 flex items-center gap-1">
+          <button type="button" class="icon-btn speak-btn" @keydown.space.stop
+                  :class="{ 'speak-btn-tagged': activeLang }"
+                  :aria-label="`Speak ${activeSideLabel.toLowerCase()}`"
+                  :title="activeLang ? `Speak ${activeSideLabel.toLowerCase()} (${activeLang}${resolvedVoiceName ? ' · ' + resolvedVoiceName : ''})` : `Speak ${activeSideLabel.toLowerCase()}${resolvedVoiceName ? ' (' + resolvedVoiceName + ')' : ''} — set language in Cards → Edit deck`"
+                  @click.stop="speakActive">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+            <span v-if="activeLang" class="speak-lang">{{ activeLang }}</span>
+          </button>
+        </div>
 
         <AiResponse v-if="aiEnabled && active && currentCard"
                     :key="`${currentCard.id}-${showingValue}-${session.pos}-${mode}`"
@@ -451,7 +655,19 @@ onBeforeUnmount(stopClock);
         </div>
 
         <p id="answer-feedback" class="answer-feedback" role="status" :hidden="!feedbackResult"
-           :data-result="feedbackResult || null">{{ feedbackText }}</p>
+           :data-result="feedbackResult || null">{{ feedbackText }}<span v-if="feedbackDiff.length" class="diff-inline"
+             aria-label="Your answer compared character by character"><template v-for="(seg, i) in feedbackDiff" :key="i"><span
+               v-if="seg.type === 'eq'" class="diff-eq">{{ seg.text }}</span><del
+               v-else-if="seg.type === 'del'" class="diff-del">{{ seg.text }}</del><ins
+               v-else class="diff-ins">{{ seg.text }}</ins></template></span></p>
+
+        <AiResponse v-if="aiEnabled && active && currentCard && isWrite && flipped && (feedbackResult === 'incorrect' || feedbackResult === 'almost') && submittedAnswer"
+                    :key="`explain-${currentCard.id}-${session.pos}`"
+                    id="ai-explain" class="self-start"
+                    :request="signal => api.explain(currentCard.id, reversed, submittedAnswer, signal)"
+                    aria-label="Explain my answer">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>Explain my answer
+        </AiResponse>
 
         <div id="rating-row" class="rating-row grid grid-cols-[repeat(4,1fr)] gap-2.5" role="group" aria-label="Rate your recall" :hidden="!flipped">
           <button type="button" class="rate-btn rate-again flex flex-col items-center gap-[5px]" data-rating="1" :disabled="busy" @click="rate(1)">
@@ -465,6 +681,17 @@ onBeforeUnmount(stopClock);
           </button>
           <button type="button" class="rate-btn rate-easy flex flex-col items-center gap-[5px]" data-rating="4" :disabled="busy" @click="rate(4)">
             <kbd>4</kbd><span class="rate-name">Easy</span><span class="rate-hint" v-if="!isPractice">longer</span>
+          </button>
+        </div>
+
+        <div class="study-actions flex flex-wrap justify-center gap-2.5">
+          <button type="button" id="bury-card-btn" class="btn" @keydown.space.stop :disabled="busy || !bury"
+                  title="Hide this card until tomorrow" @click="buryCard">
+            <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>Bury</span><span class="action-note">until tomorrow</span>
+          </button>
+          <button type="button" id="suspend-card-btn" class="btn" @keydown.space.stop :disabled="busy || !suspend"
+                  title="Suspend this card until you resume it" @click="suspendCard">
+            <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>Suspend</span>
           </button>
         </div>
       </div>
@@ -516,7 +743,7 @@ onBeforeUnmount(stopClock);
                       :now-seconds="clock" @start="startSession"/>
       </div>
 
-      <p class="kbd-hints" aria-hidden="true">
+      <p v-if="currentCard" class="kbd-hints" aria-hidden="true">
         <template v-if="isWrite"><kbd>Enter</kbd> check <span class="dot">·</span> </template>
         <template v-else><kbd>Space</kbd> flip <span class="dot">·</span> </template>
         <kbd>1</kbd>–<kbd>4</kbd> rate
@@ -541,9 +768,73 @@ onBeforeUnmount(stopClock);
 .practice-stop { padding: 7px 12px; font-size: 0.82rem; }
 .practice-stop kbd { background: #0001; border-color: #0002; color: inherit; }
 
+#study-options-btn { color: var(--muted); padding: 8px 10px; font-size: .85rem; }
+#study-options-btn:hover, .study-actions .btn:hover { color: var(--text); background: var(--slate-2); }
+#study-options fieldset { min-width: 0; margin: 0; padding: 0; border: 0; font-size: .9rem; }
+#study-options legend { color: var(--orange-soft); font-weight: 650; margin-bottom: 10px; }
+#study-options fieldset + fieldset { margin-top: -6px; }
+#study-options select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.study-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; padding: 10px 0; }
+.study-toggle input { flex: none; width: 17px; height: 17px; accent-color: var(--orange); margin: 2px 0 0; }
+.study-toggle small { display: block; color: var(--muted); margin-top: 3px; }
+
+.answer-feedback[data-result="almost"] {
+  color: var(--orange-soft);
+  background: var(--orange-dim);
+  border-color: rgba(255, 133, 51, 0.35);
+}
+.diff-inline {
+  display: inline-block;
+  margin-left: 8px;
+  font-family: var(--mono);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+.diff-del {
+  color: var(--danger);
+  background: var(--danger-dim);
+  text-decoration: line-through;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.diff-ins {
+  color: var(--green);
+  background: var(--green-dim);
+  text-decoration: underline;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.leech-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--orange-soft);
+  background: var(--orange-dim);
+  border: 1px solid rgba(255, 133, 51, 0.3);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.speak-btn { width: 44px; height: 44px; }
+.speak-btn-tagged { width: auto; padding: 0 8px; gap: 5px; }
+.speak-btn .icon { width: 16px; height: 16px; }
+.speak-lang { font-size: 0.68rem; font-weight: 650; letter-spacing: 0.02em; }
+
+.study-actions .btn { background: transparent; color: var(--muted); padding: 7px 12px; font-size: 0.82rem; }
+.action-note { color: var(--faint); font-size: 0.74rem; }
+
 @media (max-width: 640px) {
   .practice-bar { flex-wrap: wrap; gap: 8px 10px; }
   .practice-bar-text { flex-basis: calc(100% - 30px); }
   .practice-stop { flex: 1; }
+  .study-controls select { height: 44px; padding: 0 6px; }
+  #study-options-btn { min-width: 44px; min-height: 44px; }
+  .kbd-hints, kbd, .action-note { display: none; }
+  .study-actions .btn { min-height: 44px; }
+}
+@media (max-width: 370px) {
+  #study-options-btn span { display: none; }
 }
 </style>
