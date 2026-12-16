@@ -55,6 +55,7 @@ func (s *Store) initSchema() error {
 				return addDecks(ctx, tx, version == 0)
 			}}, nil),
 			goose.NewGoMigration(3, &goose.GoFunc{RunTx: addOwnership}, nil),
+			goose.NewGoMigration(4, &goose.GoFunc{RunTx: addStudyUpgrades}, nil),
 		),
 	)
 	if err != nil {
@@ -151,6 +152,33 @@ func addOwnership(ctx context.Context, tx *sql.Tx) error {
 		UPDATE decks SET owner_id = 1;
 		ALTER TABLE decks ALTER COLUMN owner_id SET NOT NULL;
 		PRAGMA user_version=5;
+	`)
+	return err
+}
+
+// addStudyUpgrades adds deck languages, FSRS and status columns, independent
+// reverse scheduling seeded from the forward due date, and reverse events.
+func addStudyUpgrades(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `
+		ALTER TABLE decks ADD COLUMN key_lang TEXT NOT NULL DEFAULT '';
+		ALTER TABLE decks ADD COLUMN value_lang TEXT NOT NULL DEFAULT '';
+		ALTER TABLE cards ADD COLUMN stability REAL NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN difficulty REAL NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN lapses INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN last_review INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN suspended INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN buried_until INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN rev_due INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN rev_interval INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN rev_ease REAL NOT NULL DEFAULT 2.5;
+		ALTER TABLE cards ADD COLUMN rev_reviews INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN rev_stability REAL NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN rev_difficulty REAL NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN rev_lapses INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE cards ADD COLUMN rev_last_review INTEGER NOT NULL DEFAULT 0;
+		UPDATE cards SET rev_due = due;
+		ALTER TABLE review_events ADD COLUMN reverse INTEGER NOT NULL DEFAULT 0;
+		PRAGMA user_version=6;
 	`)
 	return err
 }

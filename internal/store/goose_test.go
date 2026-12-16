@@ -7,7 +7,7 @@ import (
 )
 
 // requireBaseline asserts that a start recorded the v3 baseline exactly once, left the
-// schema marked at version 5 and holds len(seeds) cards, adopted or freshly seeded.
+// schema marked at version 6 and holds len(seeds) cards, adopted or freshly seeded.
 func requireBaseline(t *testing.T, s *Store) {
 	t.Helper()
 	const query = `SELECT (SELECT count(*) FROM goose_db_version WHERE version_id = 1 AND is_applied = 1), (SELECT * FROM pragma_user_version()), (SELECT count(*) FROM cards)`
@@ -15,8 +15,8 @@ func requireBaseline(t *testing.T, s *Store) {
 	if err := s.db.QueryRow(query).Scan(&rows, &version, &cards); err != nil {
 		t.Fatal(err)
 	}
-	if rows != 1 || version != 5 || cards != len(seeds) {
-		t.Fatalf("baseline rows = %d, user_version = %d, cards = %d, want 1, 5 and %d", rows, version, cards, len(seeds))
+	if rows != 1 || version != 6 || cards != len(seeds) {
+		t.Fatalf("baseline rows = %d, user_version = %d, cards = %d, want 1, 6 and %d", rows, version, cards, len(seeds))
 	}
 }
 
@@ -34,6 +34,7 @@ func TestGooseAdoptsLegacyV3(t *testing.T) {
 func checkV3Upgrade(t *testing.T, history string) {
 	s := openTestStore(t)
 	path := s.Settings().DBPath
+	dropStudyUpgrades(t, s)
 	mustExec(t, s.db, "ALTER TABLE review_events DROP COLUMN deck_id")
 	mustExec(t, s.db, "ALTER TABLE cards DROP COLUMN deck_id")
 	mustExec(t, s.db, "DROP TABLE decks")

@@ -107,7 +107,7 @@ func TestEventsSurviveCardDeletionWithoutText(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"id", "card_id", "at", "rating", "practice", "deck_id"}
+	want := []string{"id", "card_id", "at", "rating", "practice", "deck_id", "reverse"}
 	if len(columns) != len(want) {
 		t.Fatalf("review_events columns = %v, want %v", columns, want)
 	}
@@ -143,8 +143,8 @@ func TestEventsPersistAcrossReopen(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s2.Close() })
 	var version int
-	if err := s2.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 5 {
-		t.Fatalf("user_version after reopen = %d (%v), want 5", version, err)
+	if err := s2.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
+		t.Fatalf("user_version after reopen = %d (%v), want 6", version, err)
 	}
 	cards, err := s2.ForUser(1).List()
 	if err != nil {

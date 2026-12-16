@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kvr/internal/study"
@@ -13,6 +14,17 @@ func mustExec(t *testing.T, db *sql.DB, query string) {
 	if _, err := db.Exec(query); err != nil {
 		t.Fatalf("%s: %v", query, err)
 	}
+}
+
+// dropStudyUpgrades removes the v6 columns so a database looks like v5 again.
+func dropStudyUpgrades(t *testing.T, s *Store) {
+	t.Helper()
+	for _, col := range strings.Split(studyUpgradeColumns, ", ") {
+		mustExec(t, s.db, "ALTER TABLE cards DROP COLUMN "+col)
+	}
+	mustExec(t, s.db, "ALTER TABLE decks DROP COLUMN key_lang")
+	mustExec(t, s.db, "ALTER TABLE decks DROP COLUMN value_lang")
+	mustExec(t, s.db, "ALTER TABLE review_events DROP COLUMN reverse")
 }
 
 func makeV1(t *testing.T, path string) {
@@ -43,7 +55,7 @@ func makeV2(t *testing.T, path string) {
 	mustExec(t, db, "PRAGMA user_version=2")
 }
 
-func TestMigrateV1ToV5(t *testing.T) {
+func TestMigrateV1ToV6(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
@@ -57,8 +69,8 @@ func TestMigrateV1ToV5(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 
 	var version int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 5 {
-		t.Fatalf("user_version = %d (%v), want 5", version, err)
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
+		t.Fatalf("user_version = %d (%v), want 6", version, err)
 	}
 	cards, err := s.ForUser(1).List()
 	if err != nil {
@@ -93,7 +105,7 @@ func TestMigrateV1ToV5(t *testing.T) {
 	}
 }
 
-func TestMigrateV2ToV5(t *testing.T) {
+func TestMigrateV2ToV6(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
@@ -107,8 +119,8 @@ func TestMigrateV2ToV5(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 
 	var version int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 5 {
-		t.Fatalf("user_version = %d (%v), want 5", version, err)
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
+		t.Fatalf("user_version = %d (%v), want 6", version, err)
 	}
 	cards, err := s.ForUser(1).List()
 	if err != nil {
@@ -133,13 +145,68 @@ func TestMigrateV2ToV5(t *testing.T) {
 	})
 }
 
+// TestMigrateV5ToV6 preserves cards and events and backfills rev_due from due.
+func TestMigrateV5ToV6(t *testing.T) {
+	s := openTestStore(t)
+	path := s.Settings().DBPath
+	s.now = func() int64 { return 1000 }
+	c, err := s.ForUser(1).Create(study.Card{Term: "kept", Translation: "zachowane"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewed, err := s.ForUser(1).Review(c.ID, study.RatingGood)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dropStudyUpgrades(t, s)
+	mustExec(t, s.db, "DELETE FROM goose_db_version WHERE version_id = 4")
+	mustExec(t, s.db, "PRAGMA user_version=5")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open v5 database: %v", err)
+	}
+	t.Cleanup(func() { _ = upgraded.Close() })
+	var version, gooseMax int
+	if err := upgraded.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
+		t.Fatalf("user_version = %d (%v), want 6", version, err)
+	}
+	if err := upgraded.db.QueryRow("SELECT MAX(version_id) FROM goose_db_version WHERE is_applied = 1").Scan(&gooseMax); err != nil || gooseMax != 4 {
+		t.Fatalf("goose max version = %d (%v), want 4", gooseMax, err)
+	}
+	got, err := upgraded.ForUser(1).Card(t.Context(), c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Term != "kept" || got.Due != reviewed.Due || got.Reviews != 1 {
+		t.Fatalf("migration changed the card: %+v", got)
+	}
+	if got.RevDue != got.Due || got.RevReviews != 0 || got.RevEase != study.DefaultEase || got.Stability != 0 || got.Suspended || got.BuriedUntil != 0 {
+		t.Fatalf("reverse backfill = %+v, want rev_due %d and fresh reverse state", got, got.Due)
+	}
+	requireEvents(t, upgraded, []ReviewEvent{{DeckID: 1, CardID: c.ID, At: 1000, Rating: study.RatingGood}})
+}
+
 func TestOpenRejectsIncompatibleSchema(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(*testing.T, *sql.DB)
 	}{
 		{"future version", func(t *testing.T, db *sql.DB) {
-			mustExec(t, db, "PRAGMA user_version=6")
+			mustExec(t, db, "PRAGMA user_version=7")
+		}},
+		{"missing rev_due on cards", func(t *testing.T, db *sql.DB) {
+			mustExec(t, db, "ALTER TABLE cards DROP COLUMN rev_due")
+		}},
+		{"missing key_lang on decks", func(t *testing.T, db *sql.DB) {
+			mustExec(t, db, "ALTER TABLE decks DROP COLUMN key_lang")
+		}},
+		{"missing reverse on events", func(t *testing.T, db *sql.DB) {
+			mustExec(t, db, "ALTER TABLE review_events DROP COLUMN reverse")
 		}},
 		{"missing owner on decks", func(t *testing.T, db *sql.DB) {
 			mustExec(t, db, "ALTER TABLE decks DROP COLUMN owner_id")

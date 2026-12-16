@@ -9,7 +9,8 @@ func TestOpenRejectsForeignGooseHistory(t *testing.T) {
 		name  string
 		stmts []string
 	}{
-		{"newer release", []string{`INSERT INTO goose_db_version (version_id, is_applied) VALUES (4, 1)`}},
+		{"newer release", []string{`INSERT INTO goose_db_version (version_id, is_applied) VALUES (5, 1)`}},
+		{"migration 4 missing", []string{`DELETE FROM goose_db_version WHERE version_id = 4`}},
 		{"version 0 absent", []string{`DELETE FROM goose_db_version WHERE version_id = 0`}},
 		{"foreign columns", []string{`ALTER TABLE goose_db_version RENAME COLUMN tstamp TO ts`}},
 		{"view instead of table", []string{

@@ -5,15 +5,29 @@
 package db
 
 type Card struct {
-	ID          int64
-	Term        string
-	Translation string
-	Notes       string
-	Due         int64
-	Interval    int64
-	Ease        float64
-	Reviews     int64
-	DeckID      int64
+	ID            int64
+	Term          string
+	Translation   string
+	Notes         string
+	Due           int64
+	Interval      int64
+	Ease          float64
+	Reviews       int64
+	DeckID        int64
+	Stability     float64
+	Difficulty    float64
+	Lapses        int64
+	LastReview    int64
+	Suspended     int64
+	BuriedUntil   int64
+	RevDue        int64
+	RevInterval   int64
+	RevEase       float64
+	RevReviews    int64
+	RevStability  float64
+	RevDifficulty float64
+	RevLapses     int64
+	RevLastReview int64
 }
 
 type Deck struct {
@@ -21,6 +35,8 @@ type Deck struct {
 	Title       string
 	Description string
 	OwnerID     int64
+	KeyLang     string
+	ValueLang   string
 }
 
 type ReviewEvent struct {
@@ -30,6 +46,7 @@ type ReviewEvent struct {
 	Rating   int64
 	Practice string
 	DeckID   int64
+	Reverse  int64
 }
 
 type Session struct {

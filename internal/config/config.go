@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -19,11 +20,21 @@ type Settings struct {
 	DBPath     string `json:"dbPath"`
 	NextPath   string `json:"nextPath"`
 	Override   bool   `json:"override"`
+	Scheduler  string `json:"scheduler"`
 }
 
 type config struct {
-	DBPath string `toml:"db_path"`
-	AI     AI     `toml:"ai"`
+	DBPath    string `toml:"db_path"`
+	AI        AI     `toml:"ai"`
+	Scheduler string `toml:"scheduler"`
+}
+
+// normalizeScheduler falls back to SM-2 for empty or unknown values.
+func normalizeScheduler(s string) string {
+	if strings.ToLower(strings.TrimSpace(s)) == "fsrs" {
+		return "fsrs"
+	}
+	return "sm2"
 }
 
 func configPath() (string, error) {
@@ -62,7 +73,7 @@ func loadOrCreateConfig(path string) (config, error) {
 		if err != nil {
 			return config{}, err
 		}
-		cfg := config{DBPath: def, AI: AI{BaseURL: defaultBaseURL}}
+		cfg := config{DBPath: def, AI: AI{BaseURL: defaultBaseURL}, Scheduler: "sm2"}
 		if err := writeConfig(path, cfg); err != nil {
 			return config{}, err
 		}
@@ -82,6 +93,7 @@ func loadOrCreateConfig(path string) (config, error) {
 		}
 		cfg.DBPath = def
 	}
+	cfg.Scheduler = normalizeScheduler(cfg.Scheduler)
 	return cfg, nil
 }
 
@@ -128,7 +140,7 @@ func Load(override string) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	settings := Settings{AI: cfg.AI, ConfigPath: path, DBPath: cfg.DBPath, NextPath: cfg.DBPath}
+	settings := Settings{AI: cfg.AI, ConfigPath: path, DBPath: cfg.DBPath, NextPath: cfg.DBPath, Scheduler: cfg.Scheduler}
 	settings.AI.normalize()
 	if err := settings.AI.validate(); err != nil {
 		settings.invalidAI = &cfg.AI
@@ -144,6 +156,14 @@ func Load(override string) (Settings, error) {
 	return settings, nil
 }
 
+// diskAI keeps the original section on disk when the loaded one was invalid.
+func (s *Settings) diskAI() AI {
+	if s.invalidAI != nil {
+		return *s.invalidAI
+	}
+	return s.AI
+}
+
 // SavePath validates and records a database filename for the next launch.
 func (s *Settings) SavePath(path string, validate func(string) error) error {
 	if s.Override {
@@ -152,13 +172,22 @@ func (s *Settings) SavePath(path string, validate func(string) error) error {
 	if err := validate(path); err != nil {
 		return err
 	}
-	provider := s.AI
-	if s.invalidAI != nil {
-		provider = *s.invalidAI
-	}
-	if err := writeConfig(s.ConfigPath, config{DBPath: path, AI: provider}); err != nil {
+	if err := writeConfig(s.ConfigPath, config{DBPath: path, AI: s.diskAI(), Scheduler: s.Scheduler}); err != nil {
 		return err
 	}
 	s.NextPath = path
+	return nil
+}
+
+// SaveScheduler validates and persists the scheduling algorithm.
+func (s *Settings) SaveScheduler(scheduler string) error {
+	scheduler = strings.ToLower(strings.TrimSpace(scheduler))
+	if scheduler != "sm2" && scheduler != "fsrs" {
+		return fmt.Errorf("invalid scheduler %q: must be sm2 or fsrs", scheduler)
+	}
+	if err := writeConfig(s.ConfigPath, config{DBPath: s.NextPath, AI: s.diskAI(), Scheduler: scheduler}); err != nil {
+		return err
+	}
+	s.Scheduler = scheduler
 	return nil
 }

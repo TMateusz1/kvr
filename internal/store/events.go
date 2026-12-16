@@ -17,6 +17,7 @@ type ReviewEvent struct {
 	At       int64  `json:"at"`
 	Rating   int    `json:"rating"`
 	Practice string `json:"practice,omitempty"`
+	Reverse  bool   `json:"reverse,omitempty"`
 }
 
 // PracticeModes lists the practice session names accepted by Practice.
@@ -39,6 +40,7 @@ func (c *Collection) Events() ([]ReviewEvent, error) {
 			At:       r.At,
 			Rating:   int(r.Rating),
 			Practice: r.Practice,
+			Reverse:  r.Reverse != 0,
 		})
 	}
 	return events, nil

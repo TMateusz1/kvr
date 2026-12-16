@@ -22,7 +22,7 @@ func validateDBPath(path string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec("PRAGMA user_version=5"); err != nil {
+	if _, err := tx.Exec("PRAGMA user_version=6"); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("%q is not writable: %w", path, err)
 	}
@@ -105,7 +105,7 @@ func prepare(db *sql.DB) error {
 		if err := checkNameAvailable(db, "review_events"); err != nil {
 			return err
 		}
-	case 2, 3, 4, 5:
+	case 2, 3, 4, 5, 6:
 		columns, eventColumns := cardColumns, reviewEventColumns
 		switch version {
 		case 2:
@@ -120,10 +120,16 @@ func prepare(db *sql.DB) error {
 			if err := db.QueryRow("SELECT id FROM decks WHERE id = 1").Scan(&id); err != nil {
 				return fmt.Errorf("missing default deck: %w", err)
 			}
-		case 5:
+		case 5, 6:
 			columns += ", deck_id"
 			eventColumns += ", deck_id"
-			if err := checkColumns(db, "id, title, description, owner_id", "decks"); err != nil {
+			deckColumns := "id, title, description, owner_id"
+			if version == 6 {
+				columns += ", " + studyUpgradeColumns
+				eventColumns += ", reverse"
+				deckColumns += ", key_lang, value_lang"
+			}
+			if err := checkColumns(db, deckColumns, "decks"); err != nil {
 				return err
 			}
 			if err := checkColumns(db, "id, username, password_hash, admin", "users"); err != nil {
@@ -206,10 +212,10 @@ func checkGoose(db *sql.DB, version int) error {
 	if err := db.QueryRow("SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version").Scan(&recorded); err != nil {
 		return err
 	}
-	if recorded > 3 {
+	if recorded > 4 {
 		return fmt.Errorf("database was migrated by a newer KVR release")
 	}
-	if (recorded == 1 && version < 3) || (recorded == 2) != (version == 4) || (recorded == 3) != (version == 5) {
+	if (recorded == 1 && version < 3) || (recorded == 2) != (version == 4) || (recorded == 3) != (version == 5) || (recorded == 4) != (version == 6) {
 		return fmt.Errorf("database migration history does not match its schema")
 	}
 	return nil

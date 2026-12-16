@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"sync"
 	"time"
@@ -73,4 +74,18 @@ func (s *Store) SetAI(ai config.AI) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.settings.SaveAI(ai)
+}
+
+// SetScheduler validates and persists the scheduling algorithm.
+func (s *Store) SetScheduler(scheduler string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.SaveScheduler(scheduler)
+}
+
+// BackupTo writes a consistent point-in-time snapshot with VACUUM INTO,
+// without stopping KVR. The destination file must not already exist.
+func (s *Store) BackupTo(ctx context.Context, destPath string) error {
+	_, err := s.db.ExecContext(ctx, "VACUUM INTO ?", destPath)
+	return err
 }

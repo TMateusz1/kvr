@@ -21,7 +21,17 @@ func insertTestUser(t *testing.T, s *Store, username string) int64 {
 	return id
 }
 
-func TestMigrateV4ToV5(t *testing.T) {
+// downgradeToV4 removes ownership and study upgrades so Open replays migrations 3 and 4.
+func downgradeToV4(t *testing.T, s *Store) {
+	t.Helper()
+	dropStudyUpgrades(t, s)
+	mustExec(t, s.db, "ALTER TABLE decks DROP COLUMN owner_id")
+	mustExec(t, s.db, "DROP TABLE sessions")
+	mustExec(t, s.db, "DROP TABLE users")
+	mustExec(t, s.db, "DELETE FROM goose_db_version WHERE version_id >= 3")
+}
+
+func TestMigrateV4ToV6(t *testing.T) {
 	s := openTestStore(t)
 	path := s.Settings().DBPath
 	s.now = func() int64 { return 500 }
@@ -39,10 +49,7 @@ func TestMigrateV4ToV5(t *testing.T) {
 	}
 
 	// Downgrade the database back to a genuine v4 shape before reopening.
-	mustExec(t, s.db, "ALTER TABLE decks DROP COLUMN owner_id")
-	mustExec(t, s.db, "DROP TABLE sessions")
-	mustExec(t, s.db, "DROP TABLE users")
-	mustExec(t, s.db, "DELETE FROM goose_db_version WHERE version_id = 3")
+	downgradeToV4(t, s)
 	mustExec(t, s.db, "PRAGMA user_version=4")
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
@@ -55,11 +62,11 @@ func TestMigrateV4ToV5(t *testing.T) {
 	t.Cleanup(func() { _ = upgraded.Close() })
 
 	var version, gooseMax int
-	if err := upgraded.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 5 {
-		t.Fatalf("user_version = %d (%v), want 5", version, err)
+	if err := upgraded.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 6 {
+		t.Fatalf("user_version = %d (%v), want 6", version, err)
 	}
-	if err := upgraded.db.QueryRow("SELECT MAX(version_id) FROM goose_db_version WHERE is_applied = 1").Scan(&gooseMax); err != nil || gooseMax != 3 {
-		t.Fatalf("goose max version = %d (%v), want 3", gooseMax, err)
+	if err := upgraded.db.QueryRow("SELECT MAX(version_id) FROM goose_db_version WHERE is_applied = 1").Scan(&gooseMax); err != nil || gooseMax != 4 {
+		t.Fatalf("goose max version = %d (%v), want 4", gooseMax, err)
 	}
 
 	// Reserved admin row 1.
@@ -126,10 +133,7 @@ func TestV4OwnershipNameConflictRejected(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := openTestStore(t)
 			path := s.Settings().DBPath
-			mustExec(t, s.db, "ALTER TABLE decks DROP COLUMN owner_id")
-			mustExec(t, s.db, "DROP TABLE sessions")
-			mustExec(t, s.db, "DROP TABLE users")
-			mustExec(t, s.db, "DELETE FROM goose_db_version WHERE version_id = 3")
+			downgradeToV4(t, s)
 			mustExec(t, s.db, tc.ddl)
 			mustExec(t, s.db, "PRAGMA user_version=4")
 			if err := s.Close(); err != nil {

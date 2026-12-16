@@ -107,6 +107,9 @@ func TestScheduleInvalidRating(t *testing.T) {
 		if _, err := Schedule(Card{Ease: DefaultEase}, rating, 0); err == nil {
 			t.Errorf("rating %d: want error", rating)
 		}
+		if _, err := ScheduleWith(Card{}, rating, 0, ScheduleOptions{Reverse: true, Scheduler: SchedulerFSRS}); err == nil {
+			t.Errorf("rating %d: ScheduleWith want error", rating)
+		}
 	}
 }
 
@@ -118,5 +121,113 @@ func TestScheduleDoesNotMutateInput(t *testing.T) {
 	}
 	if c != before {
 		t.Errorf("input card mutated: %+v, want %+v", c, before)
+	}
+}
+
+func TestScheduleUpdatesStatus(t *testing.T) {
+	now := int64(1_700_000_000)
+	c := Card{Interval: 5, Ease: DefaultEase, Reviews: 3, Lapses: 1}
+	got, err := Schedule(c, RatingAgain, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LastReview != now {
+		t.Errorf("lastReview = %d, want %d", got.LastReview, now)
+	}
+	if got.Lapses != 2 {
+		t.Errorf("lapses = %d, want 2", got.Lapses)
+	}
+	if got.Leech {
+		t.Errorf("leech = true, want false below threshold")
+	}
+	// A first review (Reviews == 0) rating Again must not count as a lapse.
+	fresh, err := Schedule(Card{Ease: DefaultEase}, RatingAgain, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Lapses != 0 {
+		t.Errorf("first-review lapses = %d, want 0", fresh.Lapses)
+	}
+}
+
+func TestScheduleWithReverseIndependence(t *testing.T) {
+	now := int64(1_700_000_000)
+	for _, scheduler := range []string{SchedulerSM2, SchedulerFSRS} {
+		c := Card{
+			Due: now, Interval: 4, Ease: 2.5, Reviews: 3, Stability: 8, Difficulty: 5, Lapses: 1, LastReview: now - 4*daySeconds,
+			RevDue: now, RevInterval: 6, RevEase: 2.4, RevReviews: 2, RevStability: 12, RevDifficulty: 6, RevLapses: 2, RevLastReview: now - 6*daySeconds,
+		}
+		fwd, err := ScheduleWith(c, RatingGood, now, ScheduleOptions{Scheduler: scheduler})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fwd.RevDue != c.RevDue || fwd.RevInterval != c.RevInterval || fwd.RevEase != c.RevEase ||
+			fwd.RevReviews != c.RevReviews || fwd.RevStability != c.RevStability || fwd.RevDifficulty != c.RevDifficulty ||
+			fwd.RevLapses != c.RevLapses || fwd.RevLastReview != c.RevLastReview {
+			t.Errorf("%s forward review changed reverse state: %+v", scheduler, fwd)
+		}
+		rev, err := ScheduleWith(c, RatingGood, now, ScheduleOptions{Reverse: true, Scheduler: scheduler})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rev.Due != c.Due || rev.Interval != c.Interval || rev.Ease != c.Ease || rev.Reviews != c.Reviews ||
+			rev.Stability != c.Stability || rev.Difficulty != c.Difficulty || rev.Lapses != c.Lapses || rev.LastReview != c.LastReview {
+			t.Errorf("%s reverse review changed forward state: %+v", scheduler, rev)
+		}
+		if rev.RevReviews != c.RevReviews+1 || rev.RevLastReview != now {
+			t.Errorf("%s reverse review did not advance reverse side: %+v", scheduler, rev)
+		}
+	}
+}
+
+func TestScheduleWithReverseSM2(t *testing.T) {
+	now := int64(1_700_000_000)
+	opts := ScheduleOptions{Reverse: true, Scheduler: SchedulerSM2}
+	got, err := ScheduleWith(Card{}, RatingGood, now, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !almostEqual(got.RevEase, DefaultEase) {
+		t.Errorf("revEase = %v, want initialized to %v", got.RevEase, DefaultEase)
+	}
+	if got.RevInterval != 3 || got.RevDue != now+3*daySeconds {
+		t.Errorf("first reverse good: interval = %d due = %d, want 3 / %d", got.RevInterval, got.RevDue, now+3*daySeconds)
+	}
+	again, err := ScheduleWith(got, RatingAgain, now+3*daySeconds, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.RevLapses != 1 || again.RevInterval != 0 || again.RevDue != now+3*daySeconds+againDelay {
+		t.Errorf("reverse again: lapses = %d interval = %d due = %d", again.RevLapses, again.RevInterval, again.RevDue)
+	}
+	if !almostEqual(again.RevEase, DefaultEase-0.2) {
+		t.Errorf("revEase = %v, want %v", again.RevEase, DefaultEase-0.2)
+	}
+}
+
+func TestIsLeech(t *testing.T) {
+	for _, tc := range []struct {
+		lapses, revLapses int
+		want              bool
+	}{
+		{0, 0, false},
+		{LeechThreshold - 1, LeechThreshold - 1, false},
+		{LeechThreshold, 0, true},
+		{0, LeechThreshold, true},
+		{LeechThreshold + 3, 0, true},
+	} {
+		c := Card{Lapses: tc.lapses, RevLapses: tc.revLapses}
+		if got := c.IsLeech(); got != tc.want {
+			t.Errorf("IsLeech(lapses=%d, revLapses=%d) = %v, want %v", tc.lapses, tc.revLapses, got, tc.want)
+		}
+	}
+	// Schedule flags the card once Again pushes lapses to the threshold.
+	c := Card{Interval: 5, Ease: DefaultEase, Reviews: 20, Lapses: LeechThreshold - 1}
+	got, err := Schedule(c, RatingAgain, 1_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Lapses != LeechThreshold || !got.Leech {
+		t.Errorf("lapses = %d leech = %v, want %d / true", got.Lapses, got.Leech, LeechThreshold)
 	}
 }

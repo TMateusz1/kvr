@@ -38,6 +38,29 @@ func TestDeckPersistence(t *testing.T) {
 	}
 }
 
+func TestDeckLangs(t *testing.T) {
+	s := openTestStore(t)
+	plain, err := s.ForUser(1).CreateDeck("Plain", "")
+	if err != nil || plain.KeyLang != "" || plain.ValueLang != "" {
+		t.Fatalf("plain deck = %+v, %v, want empty languages", plain, err)
+	}
+	d, err := s.ForUser(1).CreateDeckLangs("Polish", "Words", "pl", "en")
+	if err != nil || d.KeyLang != "pl" || d.ValueLang != "en" {
+		t.Fatalf("created deck = %+v, %v", d, err)
+	}
+	updated, err := s.ForUser(1).UpdateDeckLangs(d.ID, "Polish", "Words", "pl", "de")
+	if err != nil || updated.KeyLang != "pl" || updated.ValueLang != "de" {
+		t.Fatalf("updated deck = %+v, %v", updated, err)
+	}
+	got, err := s.ForUser(1).Deck(d.ID)
+	if err != nil || got != updated {
+		t.Fatalf("stored deck = %+v, %v, want %+v", got, err, updated)
+	}
+	if _, err := s.ForUser(1).UpdateDeckLangs(999, "x", "", "pl", "en"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("update missing deck = %v, want ErrNotFound", err)
+	}
+}
+
 func TestDeckHistoryAcrossMoves(t *testing.T) {
 	s := openTestStore(t)
 	s.now = func() int64 { return 800 }

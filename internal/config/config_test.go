@@ -33,6 +33,52 @@ func TestLoadCreatesConfigAndDefaults(t *testing.T) {
 	}
 }
 
+func TestSchedulerSettings(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+
+	st, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Scheduler != "sm2" {
+		t.Fatalf("default Scheduler = %q, want sm2", st.Scheduler)
+	}
+	if err := st.SaveScheduler(" FSRS "); err != nil {
+		t.Fatal(err)
+	}
+	if st.Scheduler != "fsrs" {
+		t.Fatalf("SaveScheduler kept %q, want fsrs", st.Scheduler)
+	}
+	for _, bad := range []string{"", "bogus", "sm-2"} {
+		if err := st.SaveScheduler(bad); err == nil {
+			t.Errorf("SaveScheduler(%q): want error", bad)
+		}
+	}
+	if st.Scheduler != "fsrs" {
+		t.Fatalf("rejected save changed Scheduler to %q", st.Scheduler)
+	}
+
+	next := filepath.Join(root, "next.db")
+	if err := st.SavePath(next, func(string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveAI(AI{Model: " demo "}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Scheduler != "fsrs" {
+		t.Fatalf("SavePath/SaveAI lost Scheduler: %q", reloaded.Scheduler)
+	}
+	if reloaded.NextPath != next || reloaded.AI.Model != "demo" {
+		t.Fatalf("scheduler save lost path or AI settings: %+v", reloaded)
+	}
+}
+
 func TestLoadHomeFallback(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)

@@ -36,15 +36,23 @@ func (c *Collection) deck(ctx context.Context, id int64) (study.Deck, error) {
 }
 
 func (c *Collection) CreateDeck(title, description string) (study.Deck, error) {
+	return c.CreateDeckLangs(title, description, "", "")
+}
+
+func (c *Collection) CreateDeckLangs(title, description, keyLang, valueLang string) (study.Deck, error) {
 	row, err := db.New(c.store.db).CreateDeck(context.Background(), db.CreateDeckParams{
-		Title: title, Description: description, OwnerID: c.userID,
+		Title: title, Description: description, OwnerID: c.userID, KeyLang: keyLang, ValueLang: valueLang,
 	})
 	return study.Deck(row), err
 }
 
 func (c *Collection) UpdateDeck(id int64, title, description string) (study.Deck, error) {
+	return c.UpdateDeckLangs(id, title, description, "", "")
+}
+
+func (c *Collection) UpdateDeckLangs(id int64, title, description, keyLang, valueLang string) (study.Deck, error) {
 	row, err := db.New(c.store.db).UpdateDeck(context.Background(), db.UpdateDeckParams{
-		ID: id, Title: title, Description: description, OwnerID: c.userID,
+		ID: id, Title: title, Description: description, OwnerID: c.userID, KeyLang: keyLang, ValueLang: valueLang,
 	})
 	return study.Deck(row), err
 }
