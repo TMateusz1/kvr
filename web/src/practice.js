@@ -101,3 +101,23 @@ export function endlessPick(cards, events, nowSeconds, previousId, rng = Math.ra
   const last = pools[pools.length - 1];
   return last.cards[Math.floor(rng() * last.cards.length)];
 }
+// A scheduled attempt belongs to a specific side, even when the other side
+// of the same card is also due. Keep alternating until one pool runs out.
+export function dueQueue(cards, nowSeconds, direction) {
+  const active = cards.filter(c => isActiveCard(c, nowSeconds));
+  const side = reverse => active.filter(c => dueOf(c, reverse) <= nowSeconds)
+    .map(c => ({ id: c.id, reverse }));
+  if (direction !== 'mixed') return side(direction === 'reverse');
+  const forward = side(false);
+  const reverse = side(true);
+  // Offset identical pools to leave space between a prompt and its inverse.
+  if (reverse.length > 1 && reverse[0].id === forward[0]?.id) {
+    reverse.push(...reverse.splice(0, Math.ceil(reverse.length / 2)));
+  }
+  const queue = [];
+  for (let i = 0; i < Math.max(forward.length, reverse.length); i++) {
+    if (forward[i]) queue.push(forward[i]);
+    if (reverse[i]) queue.push(reverse[i]);
+  }
+  return queue;
+}

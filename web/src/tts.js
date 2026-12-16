@@ -128,7 +128,7 @@ let playback;
 
 // Firefox's live macOS speech can click on completion. Play the same
 // voice as a local WAV so the recording runs through its trailing silence.
-async function playEwa(utterance, signal) {
+async function playEwa(utterance, signal, finish) {
   let audio;
   let url;
   const cleanup = () => {
@@ -156,7 +156,7 @@ async function playEwa(utterance, signal) {
     url = URL.createObjectURL(blob);
     audio = new window.Audio(url);
     signal.addEventListener('abort', cleanup);
-    audio.onended = cleanup;
+    audio.onended = () => { cleanup(); finish(true); };
     await audio.play();
     if (!signal.aborted) audio.onerror = fallback;
   } catch {
@@ -164,12 +164,27 @@ async function playEwa(utterance, signal) {
   }
 }
 
+// Resolves true only when playback ends on its own (live speech or the Ewa
+// WAV). Errors, stopSpeaking and replacement by a newer speak resolve false.
 export function speak(text, lang = '') {
-  if (!ttsSupported() || !text?.trim()) return false;
+  if (!ttsSupported() || !text?.trim()) return Promise.resolve(false);
   const synth = window.speechSynthesis;
   playback?.abort();
-  playback = new AbortController();
-  const { signal } = playback;
+  const controller = new AbortController();
+  playback = controller;
+  const { signal } = controller;
+  let settled = false;
+  let settle;
+  const result = new Promise((resolve) => { settle = resolve; });
+  const finish = (ok) => {
+    if (settled) return;
+    settled = true;
+    signal.removeEventListener('abort', onAbort);
+    if (playback === controller) playback = undefined;
+    settle(ok);
+  };
+  const onAbort = () => finish(false);
+  signal.addEventListener('abort', onAbort);
   const content = text.trim();
   const tag = lang?.trim() || '';
 
@@ -191,31 +206,35 @@ export function speak(text, lang = '') {
         }
       }
     }
+    utterance.onend = () => finish(true);
+    utterance.onerror = () => finish(false);
     const voice = utterance.voice;
     if (voice?.voiceURI?.startsWith('urn:moz-tts:osx:') &&
         /\bewa\b/i.test(voice.name) && /premium/i.test(voice.name + voice.voiceURI)) {
-      void playEwa(utterance, signal);
+      void playEwa(utterance, signal, finish);
     } else {
       synth.speak(utterance);
     }
   };
 
   if (tag && synth.getVoices().length === 0 && typeof synth.addEventListener === 'function') {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      synth.removeEventListener('voiceschanged', finish);
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      synth.removeEventListener('voiceschanged', start);
+      signal.removeEventListener('abort', start);
       clearTimeout(timer);
       run();
     };
-    const timer = setTimeout(finish, 250);
-    synth.addEventListener('voiceschanged', finish, { once: true });
-    return true;
+    const timer = setTimeout(start, 250);
+    synth.addEventListener('voiceschanged', start, { once: true });
+    signal.addEventListener('abort', start);
+    return result;
   }
 
   run();
-  return true;
+  return result;
 }
 
 export function stopSpeaking() {

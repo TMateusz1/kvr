@@ -2,12 +2,13 @@
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { fmtDue, now } from './time.js';
-import { practicePool, endlessPick, isActiveCard } from './practice.js';
+import { dueQueue, practicePool, endlessPick, isActiveCard } from './practice.js';
 import { evaluateAnswer, normalizeAnswer } from './writeMatch.js';
 import {
   ttsSupported, speak, stopSpeaking, listVoices, activeVoice,
   getPreferredVoiceURI, setPreferredVoiceURI, onVoicesChanged,
 } from './tts.js';
+import HandsFree from './HandsFree.vue';
 import AiResponse from './AiResponse.vue';
 import { api } from './api';
 import WordStats from './WordStats.vue';
@@ -31,6 +32,9 @@ const practiceFn = inject('practice');
 const PREFS_KEY = 'kvr.study-prefs';
 const direction = ref('forward');
 const mode = ref('reveal');
+const ttsOk = ttsSupported();
+const listening = computed(() => mode.value === 'listen');
+const handsFree = computed(() => mode.value === 'hands-free');
 const allowAlternatives = ref(true);
 const typoTolerance = ref(true);
 const autoSpeak = ref(false);
@@ -38,7 +42,8 @@ const studyOptions = ref(null);
 try {
   const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
   if (prefs.direction === 'reverse' || prefs.direction === 'pl-en') direction.value = 'reverse';
-  if (prefs.mode === 'reveal' || prefs.mode === 'write') mode.value = prefs.mode;
+  if (prefs.direction === 'mixed') direction.value = 'mixed';
+  if (['reveal', 'write'].includes(prefs.mode) || (ttsOk && ['listen', 'hands-free'].includes(prefs.mode))) mode.value = prefs.mode;
   if (typeof prefs.allowAlternatives === 'boolean') allowAlternatives.value = prefs.allowAlternatives;
   if (typeof prefs.typoTolerance === 'boolean') typoTolerance.value = prefs.typoTolerance;
   if (typeof prefs.autoSpeak === 'boolean') autoSpeak.value = prefs.autoSpeak;
@@ -68,19 +73,27 @@ const flashcard = ref(null);
 const flashcardInner = ref(null);
 const answerInput = ref(null);
 
-const isWrite = computed(() => mode.value === 'write');
+const isWrite = computed(() => mode.value === 'write' || listening.value);
 // Reverse practice flips the shown direction without touching saved preferences.
-const reversed = computed(() => (direction.value === 'reverse') !== (session.value?.mode === 'reverse'));
+const reversed = computed(() => {
+  const s = session.value;
+  if (direction.value === 'mixed' && s?.mode === 'due') return s.queue[s.pos]?.reverse ?? false;
+  const reverse = direction.value === 'mixed' ? s?.pos % 2 === 1 : direction.value === 'reverse';
+  return reverse !== (s?.mode === 'reverse');
+});
 const promptOf = (c) => (reversed.value ? c.translation : c.term);
 const answerOf = (c) => (reversed.value ? c.term : c.translation);
 const isEligible = isActiveCard;
-const dueOf = (c) => (reversed.value ? (c.revDue ?? c.due) : c.due);
+function dueOf(c) {
+  const reverse = c.revDue ?? c.due;
+  if (direction.value === 'mixed') return Math.min(c.due, reverse);
+  return direction.value === 'reverse' ? reverse : c.due;
+}
 const feedbackDiff = computed(() => (
   evaluation.value && (feedbackResult.value === 'almost' || feedbackResult.value === 'incorrect')
     ? evaluation.value.diff : []
 ));
 
-const ttsOk = ttsSupported();
 const voicesTick = ref(0);
 const stopVoicesWatch = onVoicesChanged(() => { voicesTick.value += 1; });
 const frontLang = computed(() => (reversed.value ? props.deck?.valueLang : props.deck?.keyLang));
@@ -117,19 +130,26 @@ function onVoiceChange(field, uri) {
   if (!currentCard.value) return;
   // Preview the other voice without reading a hidden answer.
   if (visible) speakActive();
-  else speak(activeVoice(field.lang)?.name, field.lang);
+  else {
+    speechAttempt++;
+    speak(activeVoice(field.lang)?.name, field.lang);
+  }
 }
-function speakActive() {
-  if (flipped.value) speak(answer.value, backLang.value);
-  else speak(prompt.value, frontLang.value);
+let speechAttempt = 0;
+async function speakActive() {
+  const attempt = ++speechAttempt;
+  const played = flipped.value ? await speak(answer.value, backLang.value) : await speak(prompt.value, frontLang.value);
+  if (!played && attempt === speechAttempt && listening.value && props.active && !flipped.value) {
+    emit('error', 'Could not play the prompt. Check the voice in Options and try Replay.');
+  }
 }
 
 const currentCard = computed(() => {
   const s = session.value;
   if (!s) return null;
   if (s.mode === 'endless') return props.cards.find((c) => c.id === s.currentId) || null;
-  if (s.pos >= s.ids.length) return null;
-  return props.cards.find((c) => c.id === s.ids[s.pos]) || null;
+  if (s.pos >= s.queue.length) return null;
+  return props.cards.find((c) => c.id === s.queue[s.pos].id) || null;
 });
 
 const prompt = computed(() => (currentCard.value ? promptOf(currentCard.value) : ''));
@@ -138,12 +158,12 @@ const notesText = computed(() => (currentCard.value && currentCard.value.notes) 
 const showingValue = computed(() => reversed.value !== flipped.value);
 const frontLabel = computed(() => reversed.value ? 'Value' : 'Key');
 const backLabel = computed(() => reversed.value ? 'Key' : 'Value');
-const cardAriaLabel = computed(() => (flipped.value ? `${answer.value} ${notesText.value}` : prompt.value));
+const cardAriaLabel = computed(() => (flipped.value ? `${answer.value} ${notesText.value}` : listening.value ? 'Listen and type the translation' : prompt.value));
 
-// Endless practice never fills ids, so its ratings count is the only proof a session ran.
+// Endless practice never fills the queue, so its ratings count is the only proof a session ran.
 const showSummary = computed(() => {
   const s = session.value;
-  return !currentCard.value && !!s && (s.ids.length > 0 || s.pos > 0);
+  return !currentCard.value && !!s && (s.queue.length > 0 || s.pos > 0);
 });
 const showEmpty = computed(() => !currentCard.value && !showSummary.value);
 
@@ -152,7 +172,7 @@ const isEndless = computed(() => !!session.value && session.value.mode === 'endl
 
 // Ticks while the tab is active so idle panels notice cards becoming due.
 const clock = ref(now());
-const dueNowCount = computed(() => props.cards.filter((c) => isEligible(c, clock.value) && dueOf(c) <= clock.value).length);
+const dueNowCount = computed(() => dueQueue(props.cards, clock.value, direction.value).length);
 
 const PRACTICE_LABELS = {
   weak: 'Weak cards',
@@ -181,24 +201,24 @@ const progressCount = computed(() => {
   const s = session.value;
   if (!s) return '';
   if (s.mode === 'endless') return `${s.pos} rated · no end`;
-  if (!s.ids.length) return '';
-  return `${s.ids.length - s.pos} ${s.mode === 'due' ? 'due' : 'left'} · ${s.pos + 1} of ${s.ids.length}`;
+  if (!s.queue.length) return '';
+  return `${s.queue.length - s.pos} ${s.mode === 'due' ? 'due' : 'left'} · ${s.pos + 1} of ${s.queue.length}`;
 });
 const progressMax = computed(() => {
   const s = session.value;
   if (!s) return 0;
-  return s.mode === 'endless' ? Math.max(s.pos, 1) : s.ids.length;
+  return s.mode === 'endless' ? Math.max(s.pos, 1) : s.queue.length;
 });
 const progressNow = computed(() => {
   const s = session.value;
   if (!s) return 0;
   if (s.mode === 'endless') return s.pos;
-  return s.ids.length ? s.pos + 1 : 0;
+  return s.queue.length ? s.pos + 1 : 0;
 });
 const progressWidth = computed(() => {
   const s = session.value;
-  if (!s || !s.ids.length) return '0%';
-  return `${((s.pos + 1) / s.ids.length) * 100}%`;
+  if (!s || !s.queue.length) return '0%';
+  return `${((s.pos + 1) / s.queue.length) * 100}%`;
 });
 
 const summaryTotal = computed(() => {
@@ -222,7 +242,8 @@ const emptyText = computed(() => {
 });
 
 function resetAttempt() {
-  stopSpeaking();
+  speechAttempt++;
+  if (!handsFree.value) stopSpeaking();
   flipped.value = false;
   typed.value = '';
   feedbackResult.value = '';
@@ -256,15 +277,15 @@ function startSession(sessionMode) {
   // Assign the mode first so dueOf/reversed see the new session's direction.
   session.value = {
     mode: sessionMode,
-    ids: [],
+    queue: [],
     pos: 0,
     counts: { 1: 0, 2: 0, 3: 0, 4: 0 },
     currentId: null,
     lastId: null,
   };
   const s = session.value;
-  if (sessionMode === 'due') s.ids = props.cards.filter((c) => isEligible(c, t) && dueOf(c) <= t).map((c) => c.id);
-  else if (sessionMode !== 'endless') s.ids = practicePool(sessionMode, props.cards, history.value, t, Math.random, reversed.value).map((c) => c.id);
+  if (sessionMode === 'due') s.queue = dueQueue(props.cards, t, direction.value);
+  else if (sessionMode !== 'endless') s.queue = practicePool(sessionMode, props.cards, history.value, t, Math.random, reversed.value).map(({ id }) => ({ id }));
   if (sessionMode === 'endless') pickEndless(null);
   resetAttempt();
 }
@@ -275,7 +296,7 @@ function stopPractice() {
   const total = s.counts[1] + s.counts[2] + s.counts[3] + s.counts[4];
   if (!total) session.value = null;
   else if (s.mode === 'endless') s.currentId = null;
-  else s.pos = s.ids.length;
+  else s.pos = s.queue.length;
   resetAttempt();
 }
 
@@ -344,9 +365,8 @@ async function rate(rating) {
     clock.value = now();
     // Newly due cards outrank bonus practice. Judge by the saved direction,
     // since the due queue ignores a reverse-practice flip.
-    const dueReverse = direction.value === 'reverse';
     const newlyDue = props.cards.some((c) => isEligible(c, clock.value)
-      && (dueReverse ? (c.revDue ?? c.due) : c.due) <= clock.value);
+      && dueOf(c) <= clock.value);
     if (s.mode !== 'due' && newlyDue) {
       startSession('due');
     } else if (s.mode === 'endless') {
@@ -361,6 +381,10 @@ async function rate(rating) {
   }
 }
 
+function removePending(s, id) {
+  s.queue = s.queue.filter((entry, i) => i < s.pos || entry.id !== id);
+}
+
 function dropFromQueue(cardId) {
   const s = session.value;
   if (!s) return;
@@ -369,11 +393,7 @@ function dropFromQueue(cardId) {
     pickEndless(cardId);
     return;
   }
-  const idx = s.ids.indexOf(cardId);
-  if (idx !== -1) {
-    s.ids.splice(idx, 1);
-    if (idx < s.pos) s.pos -= 1;
-  }
+  removePending(s, cardId);
   resetAttempt();
   nextTick(() => {
     if (props.active && currentCard.value) focusTarget();
@@ -409,7 +429,18 @@ async function suspendCard() {
   }
 }
 
-watch(currentCard, resetAttempt);
+watch([currentCard, () => session.value?.pos], resetAttempt);
+
+watch([listening, session, () => props.active, () => currentCard.value?.id, prompt, reversed, () => session.value?.pos], () => {
+  if (!props.active) {
+    stopSpeaking();
+    return;
+  }
+  if (listening.value && currentCard.value && !flipped.value) {
+    speakActive();
+    focusTarget();
+  }
+}, { flush: 'post' });
 
 // A direction change re-schedules the due queue against the other side's dates.
 watch(direction, () => {
@@ -439,7 +470,8 @@ watch(() => props.active, (active) => {
 
 watch([direction, mode, allowAlternatives, typoTolerance, autoSpeak], savePrefs);
 
-watch([reversed, mode], () => {
+watch([reversed, mode], ([, nextMode], [, previousMode]) => {
+  if (nextMode !== previousMode && handsFree.value) stopSpeaking();
   resetAttempt();
   nextTick(() => {
     if (currentCard.value && props.active) focusTarget();
@@ -456,26 +488,24 @@ watch(() => props.cards.map((c) => c.id), (ids, previous) => {
     if (added.length) startSession('due');
     return;
   }
-  for (const id of removed) {
-    const idx = s.ids.indexOf(id);
-    if (idx !== -1) {
-      s.ids.splice(idx, 1);
-      if (idx < s.pos) s.pos -= 1;
-    }
-  }
+  for (const id of removed) removePending(s, id);
   if (s.mode === 'endless') {
     if (s.currentId !== null && !present.has(s.currentId)) pickEndless(s.lastId);
     return;
   }
   if (added.length) {
-    if (currentCard.value) s.ids.push(...added);
+    if (currentCard.value) {
+      const cards = props.cards.filter(c => !knownIds.has(c.id));
+      const extra = s.mode === 'due' ? dueQueue(cards, now(), direction.value) : cards.map(({ id }) => ({ id }));
+      s.queue.push(...extra);
+    }
     else startSession('due');
   }
 });
 
 function onKeydown(e) {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (!props.active || document.querySelector('dialog[open]')) return;
+  if (handsFree.value || !props.active || document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape') {
     // Escape order: the IME cancels composition, the word-stats popover closes itself, then practice stops.
     if (e.isComposing || document.querySelector('.word-stats-pop')) return;
@@ -501,6 +531,7 @@ startSession('due');
 
 useEventListener(document, 'keydown', onKeydown);
 onBeforeUnmount(() => {
+  speechAttempt++;
   stopClock();
   stopSpeaking();
   stopVoicesWatch();
@@ -512,15 +543,18 @@ onBeforeUnmount(() => {
            aria-label="Study" :hidden="!active">
     <div class="study-column mx-auto flex w-full max-w-[710px] flex-col gap-[22px] px-5 pb-8 pt-5">
       <div class="study-controls flex items-center gap-2">
-        <select id="study-direction" v-model="direction" aria-label="Direction" autocomplete="off">
+        <select id="study-direction" v-model="direction" :disabled="busy" aria-label="Direction" autocomplete="off">
           <option value="forward">Key → Value</option>
           <option value="reverse">Value → Key</option>
+          <option value="mixed">Mixed</option>
         </select>
-        <select id="study-mode" v-model="mode" aria-label="Mode" autocomplete="off">
+        <select id="study-mode" v-model="mode" :disabled="busy" aria-label="Mode" autocomplete="off">
           <option value="reveal">Reveal</option>
           <option value="write">Write</option>
+          <option v-if="ttsOk" value="listen">Listen</option>
+          <option v-if="ttsOk" value="hands-free">Hands-free</option>
         </select>
-        <button v-if="ttsOk || isWrite" id="study-options-btn" type="button" class="btn btn-ghost ml-auto"
+        <button v-if="!handsFree && (ttsOk || isWrite)" id="study-options-btn" type="button" class="btn btn-ghost ml-auto"
                 aria-label="Study options" aria-haspopup="dialog" @keydown.space.stop @click="studyOptions.showModal()">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>
@@ -529,6 +563,8 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <HandsFree v-if="handsFree" :cards="cards" :now-seconds="clock" :deck="deck" :direction="direction" :active="active"/>
+      <template v-else>
       <dialog id="study-options" ref="studyOptions" class="dialog dialog-sm" aria-labelledby="study-options-title">
         <form method="dialog" class="flex flex-col gap-5">
           <div class="dialog-head flex items-center justify-between">
@@ -601,28 +637,30 @@ onBeforeUnmount(() => {
           <span id="flashcard-inner" ref="flashcardInner" class="flashcard-inner relative block h-full min-h-[inherit] w-full">
             <span class="face front absolute inset-0 flex flex-col items-center justify-center gap-3.5">
               <span class="side-label">{{ frontLabel }}</span>
-              <span id="card-term" class="term"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ prompt }}</WordStats></span>
+              <span v-if="listening && !flipped" class="term">Listen</span>
+              <span v-else id="card-term" class="term"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ prompt }}</WordStats></span>
             </span>
             <span class="face back absolute inset-0 flex flex-col items-center justify-center gap-3.5">
               <span class="side-label">{{ backLabel }}</span>
-              <span id="card-translation" class="term"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ answer }}</WordStats></span>
-              <span id="card-notes" class="notes">{{ notesText }}</span>
+              <span v-if="!listening || flipped" id="card-translation" class="term"><WordStats v-if="currentCard" :card-id="currentCard.id">{{ answer }}</WordStats></span>
+              <span v-if="!listening || flipped" id="card-notes" class="notes">{{ notesText }}</span>
             </span>
           </span>
         </button>
 
         <div v-if="ttsOk" class="speak-controls absolute left-3 top-3 flex items-center gap-1">
           <button type="button" class="icon-btn speak-btn" @keydown.space.stop
-                  :class="{ 'speak-btn-tagged': activeLang }"
+                  :class="{ 'speak-btn-tagged': activeLang || listening }"
                   :aria-label="`Speak ${activeSideLabel.toLowerCase()}`"
                   :title="activeLang ? `Speak ${activeSideLabel.toLowerCase()} (${activeLang}${resolvedVoiceName ? ' · ' + resolvedVoiceName : ''})` : `Speak ${activeSideLabel.toLowerCase()}${resolvedVoiceName ? ' (' + resolvedVoiceName + ')' : ''} — set language in Cards → Edit deck`"
                   @click.stop="speakActive">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
-            <span v-if="activeLang" class="speak-lang">{{ activeLang }}</span>
+            <span v-if="listening && !flipped" class="speak-lang">Replay</span>
+            <span v-else-if="activeLang" class="speak-lang">{{ activeLang }}</span>
           </button>
         </div>
 
-        <AiResponse v-if="aiEnabled && active && currentCard"
+        <AiResponse v-if="aiEnabled && active && currentCard && !listening"
                     :key="`${currentCard.id}-${showingValue}-${session.pos}-${mode}`"
                     id="ai-hint" class="absolute top-3 right-3"
                     :request="signal => api.hint(currentCard.id, showingValue, signal)"
@@ -750,6 +788,7 @@ onBeforeUnmount(() => {
         <template v-if="isPractice && currentCard"> <span class="dot">·</span> <kbd>Esc</kbd> stop</template>
         <span class="dot">·</span> <kbd>N</kbd> new card
       </p>
+      </template>
     </div>
   </section>
 </template>
@@ -829,7 +868,7 @@ onBeforeUnmount(() => {
   .practice-bar { flex-wrap: wrap; gap: 8px 10px; }
   .practice-bar-text { flex-basis: calc(100% - 30px); }
   .practice-stop { flex: 1; }
-  .study-controls select { height: 44px; padding: 0 6px; }
+  .study-controls select { min-width: 0; height: 44px; padding: 0 6px; }
   #study-options-btn { min-width: 44px; min-height: 44px; }
   .kbd-hints, kbd, .action-note { display: none; }
   .study-actions .btn { min-height: 44px; }

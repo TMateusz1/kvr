@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { practicePool, endlessPick } from '../web/src/practice.js';
+import { practicePool, endlessPick, dueQueue } from '../web/src/practice.js';
 
 const NOW = 1800000000;
 const DAY = 86400;
@@ -89,4 +89,26 @@ test('endless mode yields one pick, unknown modes yield empty pools', () => {
   assert.deepEqual(practicePool('endless', cards, [], NOW, queue([0, 0])), cards);
   assert.deepEqual(practicePool('endless', [], [], NOW), []);
   assert.deepEqual(practicePool('bogus', cards, [], NOW), []);
+});
+
+test('mixed study alternates due sides and drains the remaining side', () => {
+  const cards = [
+    { ...card(1), revDue: NOW + DAY },
+    { ...card(2, NOW + DAY), revDue: NOW },
+    card(3), { ...card(4), suspended: true }, { ...card(5), buriedUntil: NOW + DAY },
+    { ...card(6), revDue: NOW + DAY },
+  ];
+  assert.deepEqual(dueQueue(cards, NOW, 'mixed'), [
+    { id: 1, reverse: false }, { id: 2, reverse: true },
+    { id: 3, reverse: false }, { id: 3, reverse: true },
+    { id: 6, reverse: false },
+  ]);
+  assert.deepEqual(dueQueue(cards, NOW, 'reverse').map(c => c.id), [2, 3]);
+  assert.deepEqual(dueQueue(cards, NOW, 'forward').map(c => c.id), [1, 3, 6]);
+});
+
+test('mixed study spaces out inverse prompts when both sides are due', () => {
+  const turns = dueQueue([card(1), card(2), card(3), card(4)], NOW, 'mixed');
+  assert.deepEqual(turns.map(t => t.id), [1, 3, 2, 4, 3, 1, 4, 2]);
+  assert.ok(turns.every((t, i) => t.reverse === (i % 2 === 1)));
 });

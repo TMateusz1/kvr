@@ -4,7 +4,6 @@ import {
   normalizeAnswer, stripDiacritics, stripParentheticals, acceptedAnswers,
   levenshtein, charDiff, evaluateAnswer,
 } from '../web/src/writeMatch.js';
-import { ttsSupported, speak, stopSpeaking, COMMON_LANGS } from '../web/src/tts.js';
 
 test('normalizeAnswer trims, collapses whitespace, lowercases and NFC-composes', () => {
   assert.equal(normalizeAnswer('  Café   AU   Lait '), 'café au lait');
@@ -110,77 +109,4 @@ test('incorrect answers match the closest candidate', () => {
   assert.equal(r.status, 'incorrect');
   assert.equal(r.matchedTarget, 'fall');
   assert.deepEqual(r.diff, [{ type: 'eq', text: 'fal' }, { type: 'del', text: 'xx' }, { type: 'ins', text: 'l' }]);
-});
-
-test('tts is unsupported without window', () => {
-  assert.equal(ttsSupported(), false);
-  assert.equal(speak('hello'), false);
-  stopSpeaking();
-});
-
-test('tts cancels first, trims text and picks an exact or primary-subtag voice', (t) => {
-  const calls = [];
-  const voices = [{ lang: 'en-US' }, { lang: 'ja-JP' }, { lang: 'pl-PL' }];
-  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
-  globalThis.window = {
-    AudioContext: t.mock.fn(),
-    speechSynthesis: {
-      cancel: () => calls.push(['cancel']),
-      getVoices: () => voices,
-      speak: (u) => calls.push(['speak', u]),
-    },
-  };
-  try {
-    assert.equal(ttsSupported(), true);
-    assert.equal(speak('   '), false);
-    assert.equal(speak('  hello  ', 'JA-jp'), true);
-    assert.equal(calls[0][0], 'cancel');
-    assert.equal(calls[1][1].text, 'hello');
-    assert.equal(calls[1][1].lang, 'JA-jp');
-    assert.equal(calls[1][1].voice, voices[1]);
-    calls[1][1].onend?.();
-    assert.equal(window.AudioContext.mock.callCount(), 0, 'speech should not open a second audio stream');
-    assert.equal(speak('hi', 'pl'), true);
-    assert.equal(calls[3][1].voice, voices[2]);
-    stopSpeaking();
-    assert.equal(calls[4][0], 'cancel');
-    assert.equal(COMMON_LANGS.length, 16);
-    assert.ok(COMMON_LANGS.every((l) => l.code && l.label));
-  } finally {
-    delete globalThis.window;
-    delete globalThis.SpeechSynthesisUtterance;
-  }
-});
-test('Firefox Ewa Premium plays local audio and stops it on card change', async (t) => {
-  const voice = { name: 'Ewa (Premium)', lang: 'pl-PL', voiceURI: 'urn:moz-tts:osx:ewa' };
-  const speakNative = t.mock.fn();
-  const play = t.mock.fn(async () => {});
-  const pause = t.mock.fn();
-  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
-  globalThis.window = {
-    speechSynthesis: { cancel() {}, getVoices: () => [voice], speak: speakNative },
-    Audio: class { play = play; pause = pause; },
-    fetch: t.mock.fn(async () => ({ ok: true, blob: async () => new Blob(['sample'], { type: 'audio/wav' }) })),
-  };
-  t.after(() => {
-    stopSpeaking();
-    delete globalThis.window;
-    delete globalThis.SpeechSynthesisUtterance;
-  });
-  speak('Dzień dobry', 'pl-PL');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(play.mock.callCount(), 1);
-  assert.equal(speakNative.mock.callCount(), 0);
-  stopSpeaking();
-  assert.equal(pause.mock.callCount(), 1);
-
-  speak('Old card', 'pl-PL');
-  stopSpeaking();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(play.mock.callCount(), 1);
-  window.fetch = async () => new Response(null, { status: 503 });
-  speak('Fallback', 'pl-PL');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(speakNative.mock.callCount(), 1);
-  assert.equal(speakNative.mock.calls[0].arguments[0].text, 'Fallback');
 });

@@ -166,7 +166,7 @@ async function decks(browser, url) {
         { name: 'Alex', lang: 'en-US', voiceURI: 'alex' },
         { name: 'Ewa', lang: 'pl-PL', voiceURI: 'ewa' },
       ],
-      speak: u => window.previews.push([u.text, u.voice.name]),
+      speak: u => { window.previews.push([u.text, u.voice?.name]); queueMicrotask(() => u.onend()); },
     } });
   });
   await page.reload();
@@ -189,6 +189,45 @@ async function decks(browser, url) {
   await page.click('#study-options button.btn-primary');
   await tab('stats');
   await page.getByText('No activity yet', { exact: true }).waitFor();
+  await tab('study');
+  await page.selectOption('#daily-goal-select', '100');
+  const before = Number(await page.getAttribute('#daily-goal-track', 'aria-valuenow'));
+  await page.selectOption('#study-direction', 'mixed');
+  await page.selectOption('#study-mode', 'listen');
+  const spoken = () => page.evaluate(() => window.previews.at(-1));
+  assert.deepEqual(await spoken(), ['Silver', 'Alex']);
+  assert.doesNotMatch(await page.innerText('#card-scene'), /Silver|\bAg\b/);
+  assert.doesNotMatch(await page.getAttribute('#flashcard', 'aria-label'), /Silver|\bAg\b/);
+  await page.click('.speak-btn');
+  assert.deepEqual(await spoken(), ['Silver', 'Alex']);
+  await page.fill('#answer-input', 'Ag');
+  await page.click('#answer-check-btn');
+  assert.equal(await page.getAttribute('#answer-feedback', 'data-result'), 'correct');
+  await page.click('[data-rating="3"]');
+  await page.waitForSelector('#answer-input');
+  assert.deepEqual(await spoken(), ['Ag', 'Ewa']);
+  await page.fill('#answer-input', 'Silver');
+  await page.click('#answer-check-btn');
+  assert.equal(await page.getAttribute('#answer-feedback', 'data-result'), 'correct');
+  await page.click('[data-rating="3"]');
+  await page.waitForSelector('#study-summary');
+  assert.equal(Number(await page.getAttribute('#daily-goal-track', 'aria-valuenow')), before + 2);
+  await page.reload();
+  await page.waitForSelector('#study-empty');
+  assert.equal(await page.inputValue('#daily-goal-select'), '100');
+  assert.equal(await page.inputValue('#study-direction'), 'mixed');
+  assert.equal(await page.inputValue('#study-mode'), 'listen');
+  await page.selectOption('#study-mode', 'hands-free');
+  await page.locator('#hf-recall-input').press('Home');
+  await page.click('#hf-play-btn');
+  assert.deepEqual(await spoken(), ['Silver', 'Alex']);
+  await page.click('#hf-pause-btn');
+  await page.click('#hf-resume-btn');
+  await page.waitForSelector('#hf-restart-btn');
+  assert.deepEqual(await page.evaluate(() => window.previews), [
+    ['Silver', 'Alex'], ['Silver', 'Alex'], ['Ag', 'Ewa'],
+  ]);
+  assert.equal(Number(await page.getAttribute('#daily-goal-track', 'aria-valuenow')), before + 2);
   await tab('cards');
   await page.locator('[data-action="edit"]').click();
   await page.selectOption('#card-deck-select', '1');
@@ -200,6 +239,15 @@ async function decks(browser, url) {
   await moved.locator('[data-action="delete"]').click();
   await page.click('#confirm-delete-btn');
   await moved.waitFor({ state: 'detached' });
+  await tab('study');
+  const deck = await (await page.request.get(url + '/api/cards')).json();
+  const active = deck.filter(c => c.deckId === 1 && !c.suspended && !(c.buriedUntil > Date.now() / 1000));
+  await page.evaluate(() => { window.previews = []; });
+  await page.click('#hf-play-btn');
+  await page.waitForFunction(() => window.previews.length >= 3);
+  await page.click('#hf-pause-btn');
+  assert.deepEqual(await page.evaluate(() => window.previews.slice(0, 3).map(p => p[0])),
+    [active[0].term, active[0].translation, active[1].translation]);
   await page.close();
 }
 

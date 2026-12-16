@@ -52,6 +52,15 @@ To build the current source instead, leave `KVR_IMAGE` unset and run `docker com
 
 Choose **Create account** for a separate collection with its own decks and review history. Anyone who can reach KVR can register. Keep it on localhost and share access only with people you trust.
 
+### Study options
+
+- Choose **Mixed** to alternate key and value prompts. Each side has its own schedule. When only one side has reviews left, KVR finishes those reviews.
+- Choose **Listen** to hear the prompt and type its translation. Use **Replay** to hear it again or **Show answer** to skip.
+- Choose **Hands-free** and start playback to hear each prompt, pause for recall, hear the answer and advance through the deck. Playback skips buried and suspended cards and records no ratings.
+- Set **Daily goal** to a target or **Off**. It starts at 20 ratings per day. Scheduled and bonus ratings across all decks count until local midnight. This browser remembers the target for each account.
+
+Listen and Hands-free require browser speech support. Set both deck languages for pronunciation in the correct language.
+
 ### Optional AI tools
 
 An admin can enable hints, mistake summaries and card generation in **Settings**. When you use an AI tool, KVR sends relevant deck or card content to the configured provider. All accounts share the same API key and any usage charges. KVR stores the key in plain text in `config.toml`.

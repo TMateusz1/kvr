@@ -3,6 +3,7 @@ import { computed, onMounted, provide, ref } from 'vue'
 import { useEventListener, useStorage } from '@vueuse/core'
 import { api } from './api'
 import Study from './Study.vue'
+import DailyGoal from './DailyGoal.vue'
 import Cards from './Cards.vue'
 import Stats from './Stats.vue'
 import Settings from './Settings.vue'
@@ -270,6 +271,9 @@ onMounted(load)
       <button id="new-deck-btn" type="button" class="btn btn-ghost shrink-0" @keydown.space.stop @click="deckEditor.open()">
         <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>New deck
       </button>
+    </div>
+    <div v-if="view === 'study'" class="mx-auto w-full max-w-[710px] px-3.5 pt-4 sm:px-5">
+      <DailyGoal :user-id="user.id" :events="history" />
     </div>
     <DeckEditor ref="deckEditor" @saved="saveDeck" />
     <Study v-if="deck" :key="`study-${deckId}`" :active="view === 'study'" :cards="deckCards" :ai-enabled="aiEnabled" :review="review"
