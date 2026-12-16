@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -10,6 +11,12 @@ import (
 	"kvr/internal/store"
 	"kvr/internal/study"
 )
+
+var langTag = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
+
+func validLangTag(s string) bool {
+	return s == "" || (len(s) <= 35 && langTag.MatchString(s))
+}
 
 func (s *server) listDecks(w http.ResponseWriter, _ *http.Request) {
 	decks, err := s.collection.Decks()
@@ -24,18 +31,26 @@ func (s *server) saveDeck(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Title       string `json:"title"`
 		Description string `json:"description"`
+		KeyLang     string `json:"keyLang"`
+		ValueLang   string `json:"valueLang"`
 	}
 	if !decodeBody(w, r, &in) {
 		return
 	}
 	in.Title = strings.TrimSpace(in.Title)
 	in.Description = strings.TrimSpace(in.Description)
+	in.KeyLang = strings.TrimSpace(in.KeyLang)
+	in.ValueLang = strings.TrimSpace(in.ValueLang)
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > 100 || utf8.RuneCountInString(in.Description) > 1000 {
 		writeError(w, http.StatusBadRequest, "use a title of 1–100 characters and a description of up to 1000 characters")
 		return
 	}
+	if !validLangTag(in.KeyLang) || !validLangTag(in.ValueLang) {
+		writeError(w, http.StatusBadRequest, "use a valid BCP-47 language tag such as en-US or ja-JP")
+		return
+	}
 	if r.Method == http.MethodPost {
-		deck, err := s.collection.CreateDeck(in.Title, in.Description)
+		deck, err := s.collection.CreateDeckLangs(in.Title, in.Description, in.KeyLang, in.ValueLang)
 		writeDeck(w, http.StatusCreated, deck, err)
 		return
 	}
@@ -44,7 +59,7 @@ func (s *server) saveDeck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid deck id")
 		return
 	}
-	deck, err := s.collection.UpdateDeck(id, in.Title, in.Description)
+	deck, err := s.collection.UpdateDeckLangs(id, in.Title, in.Description, in.KeyLang, in.ValueLang)
 	writeDeck(w, http.StatusOK, deck, err)
 }
 

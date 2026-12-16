@@ -44,6 +44,33 @@ func (s *server) hint(w http.ResponseWriter, r *http.Request) {
 	writeAIText(w, text, err)
 }
 
+func (s *server) explain(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		CardID  int64  `json:"cardId"`
+		Reverse bool   `json:"reverse"`
+		Answer  string `json:"answer"`
+	}
+	cfg, ok := s.aiRequest(w, r, &in)
+	if !ok {
+		return
+	}
+	if in.CardID < 1 || strings.TrimSpace(in.Answer) == "" || utf8.RuneCountInString(in.Answer) > 500 {
+		writeError(w, http.StatusBadRequest, "provide a card ID and an answer of up to 500 characters")
+		return
+	}
+	card, err := s.collection.Card(r.Context(), in.CardID)
+	if err != nil {
+		writeStoreError(w, err, "could not load card")
+		return
+	}
+	deck, ok := s.loadDeck(w, card.DeckID)
+	if !ok {
+		return
+	}
+	text, err := ai.Explain(r.Context(), cfg, deck, card, in.Reverse, in.Answer)
+	writeAIText(w, text, err)
+}
+
 func (s *server) summary(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		DeckID int64 `json:"deckId"`

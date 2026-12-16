@@ -3,9 +3,12 @@
 package httpapi
 
 import (
+	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -41,13 +44,20 @@ func New(s *store.Store, assets fs.FS) http.Handler {
 		api.Delete("/cards/{id}", srv.signedIn((*server).deleteCard))
 		api.Post("/cards/{id}/review", srv.signedIn((*server).reviewCard))
 		api.Post("/cards/{id}/practice", srv.signedIn((*server).practiceCard))
+		api.Post("/cards/{id}/suspend", srv.signedIn((*server).suspendCard))
+		api.Post("/cards/{id}/bury", srv.signedIn((*server).buryCard))
+		api.Post("/cards/bulk", srv.signedIn((*server).bulkCards))
+		api.Post("/speech/ewa", srv.signedIn((*server).speech))
 		api.Get("/stats", srv.signedIn((*server).stats))
 		api.Get("/settings", srv.adminOnly((*server).getSettings))
 		api.Put("/settings", srv.adminOnly((*server).updateSettings))
 		api.Put("/settings/ai", srv.adminOnly((*server).updateAI))
+		api.Put("/settings/scheduler", srv.adminOnly((*server).updateScheduler))
+		api.Get("/settings/backup", srv.adminOnly((*server).backupDB))
 		api.Post("/ai/hint", srv.signedIn((*server).hint))
 		api.Post("/ai/summary", srv.signedIn((*server).summary))
 		api.Post("/ai/generate", srv.signedIn((*server).generate))
+		api.Post("/ai/explain", srv.signedIn((*server).explain))
 		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "not found")
 		})
@@ -122,4 +132,48 @@ func (s *server) updateAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.store.Settings())
+}
+
+func (s *server) updateScheduler(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Scheduler string `json:"scheduler"`
+	}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	if err := s.store.SetScheduler(in.Scheduler); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.store.Settings())
+}
+
+func (s *server) backupDB(w http.ResponseWriter, r *http.Request) {
+	tmp, err := os.CreateTemp("", "kvr-backup-*.db")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create backup")
+		return
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	// VACUUM INTO fails if the destination already exists.
+	if err := os.Remove(tmpPath); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create backup")
+		return
+	}
+	defer func() { _ = os.Remove(tmpPath) }()
+	if err := s.store.BackupTo(r.Context(), tmpPath); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create backup")
+		return
+	}
+	f, err := os.Open(tmpPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create backup")
+		return
+	}
+	defer func() { _ = f.Close() }()
+	w.Header().Set("Content-Type", "application/vnd.sqlite3")
+	w.Header().Set("Content-Disposition", `attachment; filename="kvr-backup-`+time.Now().UTC().Format("20060102-150405")+`.db"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.Copy(w, f)
 }

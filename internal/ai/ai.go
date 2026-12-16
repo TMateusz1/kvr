@@ -51,6 +51,29 @@ func containsAnswer(text, answer string) bool {
 	return strings.Contains(" "+normalize(text)+" ", " "+phrase+" ")
 }
 
+// Explain compares a learner's typed write-mode answer against the expected
+// answer and explains the nuance, typo, or synonym difference.
+func Explain(ctx context.Context, cfg config.AI, deck study.Deck, card study.Card, reverse bool, submitted string) (string, error) {
+	if strings.TrimSpace(submitted) == "" {
+		return "", errors.New("submitted answer is empty")
+	}
+	shown, expected := card.Term, card.Translation
+	if reverse {
+		shown, expected = expected, shown
+	}
+	const prompt = `The learner saw "shown" and submitted "submitted" instead of the expected "expected". Use the deck title and description to interpret the pair.
+Explain clearly and concisely why the submitted answer differs from the expected one.
+State whether it is a minor typo or accent issue, an acceptable synonym or nuance, or a different meaning, and briefly note the distinction so the learner remembers it next time.
+Respond in the language of the deck description or title, or English if unclear. Use at most 80 words of plain text, without Markdown formatting.`
+	data := map[string]string{
+		"title": deck.Title, "description": deck.Description, "shown": shown, "expected": expected, "submitted": submitted,
+	}
+	if card.Notes != "" {
+		data["notes"] = card.Notes
+	}
+	return complete(ctx, cfg, prompt, data)
+}
+
 // Summary identifies patterns among cards the learner struggled with.
 func Summary(ctx context.Context, cfg config.AI, deck study.Deck, cards []study.Mistake) (string, error) {
 	const prompt = `Give the learner a short plain-text study plan in the language of the deck description or title.

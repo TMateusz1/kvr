@@ -76,6 +76,36 @@ func TestHint(t *testing.T) {
 	}
 }
 
+func TestExplain(t *testing.T) {
+	deck := study.Deck{ID: 2, Title: "Polish verbs", Description: "English → Polish"}
+	card := study.Card{Term: "go", Translation: "iść", Notes: "imperfective"}
+	for _, tc := range []struct {
+		shown, expected string
+		reverse         bool
+	}{
+		{"go", "iść", false},
+		{"iść", "go", true},
+	} {
+		t.Run(tc.shown, func(t *testing.T) {
+			cfg := provider(t, func(w http.ResponseWriter, r *http.Request) {
+				checkRequest(t, r, "at most 80 words", map[string]string{
+					"title": deck.Title, "description": deck.Description,
+					"shown": tc.shown, "expected": tc.expected, "submitted": "isc", "notes": card.Notes,
+				})
+				answer(t, w, "  Almost: iść needs the accent on ś.\n")
+			})
+			got, err := Explain(t.Context(), cfg, deck, card, tc.reverse, "isc")
+			if err != nil || got != "Almost: iść needs the accent on ś." {
+				t.Fatalf("Explain = %q, %v", got, err)
+			}
+		})
+	}
+	cfg := provider(t, func(w http.ResponseWriter, r *http.Request) { t.Error("unexpected provider request") })
+	if _, err := Explain(t.Context(), cfg, deck, card, false, " \t"); err == nil {
+		t.Fatal("accepted blank answer")
+	}
+}
+
 func TestSummary(t *testing.T) {
 	deck := study.Deck{Title: "Capitals", Description: "Country to capital"}
 	cards := []study.Mistake{{Term: "Peru", Translation: "Lima", Hard: 2, Reviews: 3}}
@@ -171,6 +201,9 @@ func TestDisabledOrIncompleteSettings(t *testing.T) {
 	missingModel.Model = ""
 	for _, c := range []config.AI{disabled, missingKey, missingModel} {
 		if _, err := Summary(t.Context(), c, study.Deck{}, []study.Mistake{{Term: "go", Translation: "iść", Again: 1, Reviews: 1}}); err == nil {
+			t.Error("expected configuration error")
+		}
+		if _, err := Explain(t.Context(), c, study.Deck{}, study.Card{Term: "go", Translation: "iść"}, false, "isc"); err == nil {
 			t.Error("expected configuration error")
 		}
 	}
