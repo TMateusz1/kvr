@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -46,8 +47,11 @@ func TestAISettingsPersistence(t *testing.T) {
 		t.Fatal("saving AI settings changed the configured path or lost the saved key")
 	}
 	info, err := os.Stat(st.ConfigPath)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("config should be private: %v, %v", info, err)
+	if err != nil {
+		t.Fatalf("stat config: %v", err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("config should be private: %v", info.Mode().Perm())
 	}
 }
 

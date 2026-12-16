@@ -2,10 +2,15 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
 func TestParseOptions(t *testing.T) {
+	root := t.TempDir()
+	dataDB := filepath.Join(root, "data", "kvr.db")
+	envDB := filepath.Join(root, "env", "kvr.db")
+	flagDB := filepath.Join(root, "flag", "kvr.db")
 	tests := []struct {
 		name    string
 		env     map[string]string
@@ -44,8 +49,8 @@ func TestParseOptions(t *testing.T) {
 		},
 		{
 			name: "env db",
-			env:  map[string]string{"KVR_DB": "/data/kvr.db"},
-			want: options{addr: "127.0.0.1:8787", db: "/data/kvr.db"},
+			env:  map[string]string{"KVR_DB": dataDB},
+			want: options{addr: "127.0.0.1:8787", db: dataDB},
 		},
 		{
 			name:    "env db relative",
@@ -131,9 +136,9 @@ func TestParseOptions(t *testing.T) {
 		},
 		{
 			name: "addr flag overrides env",
-			env:  map[string]string{"KVR_ADDR": "10.0.0.5", "KVR_PORT": "9000", "KVR_DB": "/data/kvr.db"},
+			env:  map[string]string{"KVR_ADDR": "10.0.0.5", "KVR_PORT": "9000", "KVR_DB": dataDB},
 			args: []string{"-addr", "127.0.0.1:7000"},
-			want: options{addr: "127.0.0.1:7000", db: "/data/kvr.db"},
+			want: options{addr: "127.0.0.1:7000", db: dataDB},
 		},
 		{
 			name: "addr flag overrides invalid env",
@@ -174,9 +179,9 @@ func TestParseOptions(t *testing.T) {
 		},
 		{
 			name: "db flag overrides env",
-			env:  map[string]string{"KVR_DB": "/env/kvr.db"},
-			args: []string{"-db", "/flag/kvr.db"},
-			want: options{addr: "127.0.0.1:8787", db: "/flag/kvr.db"},
+			env:  map[string]string{"KVR_DB": envDB},
+			args: []string{"-db", flagDB},
+			want: options{addr: "127.0.0.1:8787", db: flagDB},
 		},
 		{
 			name:    "db flag relative",
