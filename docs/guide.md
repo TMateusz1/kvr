@@ -21,9 +21,13 @@ The deck selector controls Cards, Study, bonus practice and Stats. New databases
 Choose **Key → Value** or **Value → Key** and a mode.
 
 - **Reveal** flips the card on a click or Space.
-- **Write** lets you type your answer and press Enter to check it. Choose **Show answer** to skip. Case and extra whitespace are ignored. Accents and punctuation count.
+- **Write** lets you type your answer and press Enter to check it. Choose **Show answer** to skip. Case and extra whitespace are ignored. Under **Options**, choose whether to accept alternative answers separated by a slash or semicolon, ignore hints in parentheses and flag minor typos or accent differences as almost correct.
 
-Rate with **1** Again, **2** Hard, **3** Good or **4** Easy. A scheduled rating updates the review schedule. Both directions share the same review history. This browser remembers your choices.
+Rate with **1** Again, **2** Hard, **3** Good or **4** Easy. A scheduled rating updates the review schedule. Each direction has its own schedule. Admins can choose SM-2 or FSRS in **Settings**. This browser remembers your choices.
+
+Set the key and value languages in **Cards → Edit deck**. Open **Study → Options** to choose a voice for each language and turn on **Auto-speak answers**. Use the speaker button to hear the visible side.
+
+Choose **Bury** to hide a card until tomorrow or **Suspend** to hide it until you resume it in **Cards**.
 
 ### Bonus practice
 
@@ -52,6 +56,7 @@ Only clicking a button marked **AI** sends a request. Saving settings checks the
 
 Every AI request includes the deck title and description. Leave private information out of those fields.
 
+- **Study → Explain my answer** sends your typed answer and the card to the provider when you request feedback on an incorrect or almost correct answer.
 - **Study → Hint** sends the visible side and the expected answer. KVR asks for a short clue and checks for the answer in the response. Switching modes, directions, cards or decks dismisses the hint and cancels pending requests. Your provider may still charge for a request it received.
 - **Stats → Summarize mistakes** sends up to 100 current pairs with the most Again and Hard ratings in this deck, plus their counts. It includes practice and all time periods. The model suggests what to revisit and a memory exercise.
 - **Cards → Generate cards** sends a count of 1–30 and an optional focus such as “transition metals”. The deck description tells the model which side is which and what language to use. KVR checks the batch before saving it, including an 80-character limit per side. Review new cards for accuracy and overlap with existing cards.

@@ -16,7 +16,7 @@ db_path = "/Users/me/Google Drive/KVR/flashcards.db"
 
 For temporary selection use `./kvr -db "/absolute/path/cards.db"` or KVR_DB. To change port use `./kvr -addr 127.0.0.1:9090`.
 
-KVR upgrades databases from schema versions 1–4 to version 5 automatically. Older releases cannot open the upgraded file. Only a brand-new database gets sample cards.
+KVR upgrades databases from schema versions 1–5 to version 6 automatically. Older releases cannot open the upgraded file. Only a brand-new database gets sample cards.
 
 Prefer a local disk. For a synced folder, mark the file available offline and pause sync during use. Run one instance on one machine at a time. Close it and finish syncing before opening elsewhere. Keep separate backups. SQLite locking cannot coordinate independent cloud copies. Avoid streaming and network filesystems. Protect database backups as they contain all accounts, password hashes and study data.
 
