@@ -275,6 +275,7 @@ const emptyText = computed(() => {
   if (dueNowCount.value > 0) {
     return `${dueNowCount.value} card${dueNowCount.value === 1 ? '' : 's'} came due while you were here. Resume studying or warm up with bonus practice.`;
   }
+  if (deferredNew.value && newLimit.value === 0) return 'Reviews only. Change the limit in Options to introduce new cards.';
   if (deferredNew.value) return props.historyReady
     ? 'Daily new-card limit reached. Change the limit in Options or continue with bonus practice.'
     : 'Waiting for review history before introducing new cards.';
@@ -481,7 +482,7 @@ watch([listening, session, () => props.active, () => currentCard.value?.id, prom
 }, { flush: 'post' });
 
 // A direction change re-schedules the due queue against the other side's dates.
-watch([direction, newLimit], () => {
+watch(direction, () => {
   if (session.value?.mode === 'due') startSession('due');
 });
 
@@ -530,8 +531,23 @@ function appendScheduled(s) {
   s.queue.push(...dueQueue(extra, clock.value, direction.value));
 }
 
-watch(() => props.historyReady, ready => {
-  if (ready && newLimit.value >= 0 && session.value?.mode === 'due') appendScheduled(session.value);
+// A limit change affects only unstarted cards. Local retries already have a
+// scheduled rating and must survive along with the session totals.
+watch([newLimit, remaining], ([limit, slots], [oldLimit, oldSlots]) => {
+  const s = session.value;
+  if (s?.mode !== 'due') return;
+  if (slots < oldSlots) {
+    const fresh = new Set(props.cards.filter(c => !c.reviews && !c.revReviews).map(c => c.id));
+    const admitted = new Set();
+    s.queue = s.queue.filter((entry, i) => {
+      if (i < s.pos || entry.retry || !fresh.has(entry.id) || admitted.has(entry.id)) return true;
+      if (admitted.size >= slots) return false;
+      admitted.add(entry.id);
+      return true;
+    });
+  } else if (slots > oldSlots && (limit !== oldLimit || currentCard.value || showEmpty.value)) {
+    appendScheduled(s);
+  }
 });
 
 watch(() => props.cards.map((c) => c.id), (ids, previous) => {

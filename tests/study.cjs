@@ -21,7 +21,7 @@ async function study(browser, url, moonId) {
   await page.selectOption('#new-card-limit', '0');
   await key('Escape');
   await page.waitForSelector('#study-empty');
-  assert.match(await page.innerText('#study-empty-text'), /limit reached/i);
+  assert.match(await page.innerText('#study-empty-text'), /Reviews only/i);
   await page.click('#study-options-btn');
   await page.selectOption('#new-card-limit', '3');
   await key('Escape');
@@ -252,6 +252,10 @@ async function decks(browser, url) {
   await page.click('#answer-check-btn');
   assert.equal(await page.getAttribute('#answer-feedback', 'data-result'), 'correct');
   await page.click('[data-rating="2"]');
+  await page.waitForSelector('#learning-note');
+  await page.click('#study-options-btn');
+  await page.selectOption('#new-card-limit', '0');
+  await page.keyboard.press('Escape');
   await page.waitForSelector('#learning-note');
   assert.deepEqual(await spoken(), ['Ag', 'Ewa']);
   await page.fill('#answer-input', 'Silver');
