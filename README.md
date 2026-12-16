@@ -58,6 +58,7 @@ Choose **Create account** for a separate collection with its own decks and revie
 - Enable **Learning steps** in Study options to repeat cards rated Again or Hard in the same scheduled session. Retries keep the original direction. Rate Good or Easy to finish a retry. Only the initial rating affects scheduling, daily goals and statistics.
 - Choose **Mixed** to alternate key and value prompts. Each side has its own schedule. When only one side has reviews left, KVR finishes those reviews.
 - Choose **Listen** to hear the prompt and type its translation. Use **Replay** to hear it again or **Show answer** to skip.
+- **Mistakes** in Study opens your notebook of incorrect and almost-correct typed answers. This browser keeps the latest mistake for each card direction, up to 50 entries per account and deck. Retry a prompt to clear it or remove it manually.
 - Choose **Hands-free** and start playback to hear each prompt, pause for recall, hear the answer and advance through the deck. Playback skips buried and suspended cards and records no ratings.
 - Set **Daily goal** to a target or **Off**. It starts at 20 ratings per day. Scheduled and bonus ratings across all decks count until local midnight. This browser remembers the target for each account.
 

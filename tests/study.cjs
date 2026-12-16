@@ -62,6 +62,18 @@ async function study(browser, url, moonId) {
   await input.waitFor();
   assert.equal(await term.textContent(), 'Tokyo');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.click('#notebook-toggle');
+  const notebook = page.locator('#notebook-dialog');
+  assert.match(await notebook.innerText(), /xyz 123/);
+  await notebook.locator('[data-action="retry"]').click();
+  assert.doesNotMatch(await notebook.innerText(), /Poland/);
+  await page.fill('#notebook-retry-input', 'Poland');
+  await key('Enter');
+  await notebook.locator('[data-result="correct"]').waitFor();
+  await key('Escape');
+  await page.click('#notebook-toggle');
+  assert.match(await notebook.innerText(), /No mistakes/);
+  await key('Escape');
   const rowBoxes = await page.evaluate(() =>
     ['#study-options-btn', '#study-direction', '#study-mode']
       .map(sel => document.querySelector(sel).getBoundingClientRect()));

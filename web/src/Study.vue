@@ -11,6 +11,7 @@ import {
   ttsSupported, speak, stopSpeaking, listVoices, activeVoice,
   getPreferredVoiceURI, setPreferredVoiceURI, onVoicesChanged,
 } from './tts.js';
+import MistakeNotebook from './MistakeNotebook.vue';
 import HandsFree from './HandsFree.vue';
 import AiResponse from './AiResponse.vue';
 import { api } from './api';
@@ -45,6 +46,12 @@ const allowAlternatives = ref(true);
 const typoTolerance = ref(true);
 const autoSpeak = ref(false);
 const studyOptions = ref(null);
+const notebook = ref(null);
+const matchOptions = computed(() => ({
+  allowAlternatives: allowAlternatives.value,
+  ignoreParens: allowAlternatives.value,
+  typoTolerance: typoTolerance.value,
+}));
 try {
   const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
   if (prefs.direction === 'reverse' || prefs.direction === 'pl-en') direction.value = 'reverse';
@@ -357,11 +364,8 @@ function checkAnswer() {
     return;
   }
   const expected = answerOf(currentCard.value);
-  const result = evaluateAnswer(submitted, expected, {
-    allowAlternatives: allowAlternatives.value,
-    ignoreParens: allowAlternatives.value,
-    typoTolerance: typoTolerance.value,
-  });
+  const result = evaluateAnswer(submitted, expected, matchOptions.value);
+  if (result.status !== 'correct') notebook.value?.record(currentCard.value, reversed.value, submitted);
   evaluation.value = result;
   submittedAnswer.value = submitted;
   let text;
@@ -850,6 +854,8 @@ onBeforeUnmount(() => {
                       :now-seconds="clock" @start="startSession"/>
       </div>
 
+      <MistakeNotebook ref="notebook" class="self-center" :user-id="userId" :deck-id="deck.id"
+                       :cards="cards" :options="matchOptions"/>
       <p v-if="currentCard" class="kbd-hints" aria-hidden="true">
         <template v-if="isWrite"><kbd>Enter</kbd> check <span class="dot">·</span> </template>
         <template v-else><kbd>Space</kbd> flip <span class="dot">·</span> </template>
