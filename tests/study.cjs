@@ -215,6 +215,7 @@ async function decks(browser, url) {
   await page.click('#study-options-btn');
   assert.equal(await keyVoice.inputValue(), 'alex');
   assert.equal(await valueVoice.inputValue(), 'ewa');
+  await page.check('#learning-steps');
   await page.click('#study-options button.btn-primary');
   await tab('stats');
   await page.getByText('No activity yet', { exact: true }).waitFor();
@@ -238,8 +239,15 @@ async function decks(browser, url) {
   await page.fill('#answer-input', 'Silver');
   await page.click('#answer-check-btn');
   assert.equal(await page.getAttribute('#answer-feedback', 'data-result'), 'correct');
+  await page.click('[data-rating="2"]');
+  await page.waitForSelector('#learning-note');
+  assert.deepEqual(await spoken(), ['Ag', 'Ewa']);
+  await page.fill('#answer-input', 'Silver');
+  await page.click('#answer-check-btn');
   await page.click('[data-rating="3"]');
   await page.waitForSelector('#study-summary');
+  assert.equal(await page.textContent('#sum-2'), '1');
+  assert.equal(await page.textContent('#sum-3'), '1');
   assert.equal(Number(await page.getAttribute('#daily-goal-track', 'aria-valuenow')), before + 2);
   await page.reload();
   await page.waitForSelector('#study-empty');

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { queueRetry } from './learningSteps.js';
 import { allowedCards, introducedToday } from './newCards.js';
 import { startOfDay } from './stats.js';
 import { useEventListener, useStorage } from '@vueuse/core';
@@ -172,6 +173,13 @@ const showSummary = computed(() => {
 });
 const showEmpty = computed(() => !currentCard.value && !showSummary.value);
 
+const learningSteps = useStorage(`kvr.learning-steps.${props.userId}`, false);
+const retrying = computed(() => session.value?.queue[session.value.pos]?.retry === true);
+watch(learningSteps, enabled => {
+  const s = session.value;
+  if (!enabled && s?.mode === 'due') s.queue = s.queue.filter((entry, i) => i < s.pos || !entry.retry);
+});
+
 const isPractice = computed(() => !!session.value && session.value.mode !== 'due');
 const isEndless = computed(() => !!session.value && session.value.mode === 'endless');
 
@@ -217,6 +225,7 @@ const practiceNote = computed(() => (session.value && session.value.mode === 're
 
 const progressLabel = computed(() => {
   const s = session.value;
+  if (retrying.value) return 'Learning step';
   if (!s || s.mode === 'due') return 'Study session';
   return s.mode === 'endless' ? 'Endless practice' : 'Practice session';
 });
@@ -225,7 +234,7 @@ const progressCount = computed(() => {
   if (!s) return '';
   if (s.mode === 'endless') return `${s.pos} rated · no end`;
   if (!s.queue.length) return '';
-  return `${s.queue.length - s.pos} ${s.mode === 'due' ? 'due' : 'left'} · ${s.pos + 1} of ${s.queue.length}`;
+  return `${s.queue.length - s.pos} ${s.mode === 'due' && !learningSteps.value ? 'due' : 'left'} · ${s.pos + 1} of ${s.queue.length}`;
 });
 const progressMax = computed(() => {
   const s = session.value;
@@ -383,9 +392,12 @@ async function rate(rating) {
   if (!card || !s || !flipped.value || busy.value) return;
   busy.value = true;
   try {
-    if (s.mode === 'due') await props.review(card.id, rating, reversed.value);
-    else await practiceFn(card.id, rating, s.mode);
-    s.counts[rating] += 1;
+    const retry = retrying.value;
+    if (s.mode === 'due') {
+      if (!retry) await props.review(card.id, rating, reversed.value);
+      if (learningSteps.value) queueRetry(s.queue, s.pos, rating);
+    } else await practiceFn(card.id, rating, s.mode);
+    if (!retry) s.counts[rating] += 1;
     s.pos += 1;
     if (s.mode === 'endless') s.lastId = card.id;
     clock.value = now();
@@ -465,7 +477,7 @@ watch([listening, session, () => props.active, () => currentCard.value?.id, prom
 }, { flush: 'post' });
 
 // A direction change re-schedules the due queue against the other side's dates.
-watch([direction, newLimit, () => newLimit.value >= 0 && props.historyReady], () => {
+watch([direction, newLimit], () => {
   if (session.value?.mode === 'due') startSession('due');
 });
 
@@ -500,6 +512,24 @@ watch([reversed, mode], ([, nextMode], [, previousMode]) => {
   });
 });
 
+// Keep the active attempt and any local retries when history arrives or cards move in.
+function appendScheduled(s) {
+  clock.value = now();
+  if (!currentCard.value) {
+    startSession('due');
+    return;
+  }
+  const queued = new Set(s.queue.slice(s.pos).map(entry => entry.id));
+  const pendingNew = props.cards.filter(c => queued.has(c.id) && !c.reviews && !c.revReviews).length;
+  const candidates = props.cards.filter(c => !queued.has(c.id) && isEligible(c, clock.value) && dueOf(c) <= clock.value);
+  const extra = allowedCards(candidates, remaining.value - pendingNew);
+  s.queue.push(...dueQueue(extra, clock.value, direction.value));
+}
+
+watch(() => props.historyReady, ready => {
+  if (ready && newLimit.value >= 0 && session.value?.mode === 'due') appendScheduled(session.value);
+});
+
 watch(() => props.cards.map((c) => c.id), (ids, previous) => {
   const knownIds = new Set(previous);
   const present = new Set(ids);
@@ -516,19 +546,8 @@ watch(() => props.cards.map((c) => c.id), (ids, previous) => {
     return;
   }
   if (added.length) {
-    if (s.mode === 'due' && remaining.value !== Infinity) {
-      // A moved card can sort ahead of a previously admitted new card.
-      // Reconcile the entire pending set so the two never share one slot.
-      s.queue.splice(s.pos, s.queue.length, ...scheduledQueue.value);
-      return;
-    }
-    if (currentCard.value) {
-      const cards = props.cards.filter(c => !knownIds.has(c.id));
-      const extra = s.mode === 'due'
-        ? scheduledQueue.value.filter(entry => !knownIds.has(entry.id))
-        : cards.map(({ id }) => ({ id }));
-      s.queue.push(...extra);
-    }
+    if (s.mode === 'due') appendScheduled(s);
+    else if (currentCard.value) s.queue.push(...added.map(id => ({ id })));
     else startSession('due');
   }
 });
@@ -611,6 +630,10 @@ onBeforeUnmount(() => {
             </select>
             <p class="mt-2 text-sm text-muted">{{ historyReady ? introduced + ' introduced today across all decks.' : 'Review history unavailable.' }} Both directions share one slot.</p>
           </fieldset>
+          <label class="study-toggle">
+            <input id="learning-steps" type="checkbox" v-model="learningSteps">
+            <span>Learning steps<small>Retry Again and Hard cards after two other prompts, or at the end of the session.</small></span>
+          </label>
           <fieldset v-if="ttsOk">
             <legend>Pronunciation</legend>
             <div v-for="field in voiceFields" :key="field.label" class="control-field flex min-w-0 flex-col gap-2 mb-3">
@@ -656,6 +679,9 @@ onBeforeUnmount(() => {
 
       <p v-if="newLimit >= 0 && historyReady" class="text-sm text-muted" id="new-card-progress">
         {{ introduced }} introduced today · {{ remaining }} new cards left across all decks
+      </p>
+      <p v-if="retrying" id="learning-note" class="text-sm text-muted">
+        Retry only · Again or Hard repeats this card. Good or Easy finishes it. Your schedule and goal stay unchanged.
       </p>
       <div id="study-progress" class="flex flex-col gap-2" :hidden="!currentCard">
         <div class="progress-text flex justify-between">
@@ -752,16 +778,16 @@ onBeforeUnmount(() => {
 
         <div id="rating-row" class="rating-row grid grid-cols-[repeat(4,1fr)] gap-2.5" role="group" aria-label="Rate your recall" :hidden="!flipped">
           <button type="button" class="rate-btn rate-again flex flex-col items-center gap-[5px]" data-rating="1" :disabled="busy" @click="rate(1)">
-            <kbd>1</kbd><span class="rate-name">Again</span><span class="rate-hint" v-if="!isPractice">10 min</span>
+            <kbd>1</kbd><span class="rate-name">Again</span><span class="rate-hint" v-if="!isPractice && !retrying">10 min</span>
           </button>
           <button type="button" class="rate-btn rate-hard flex flex-col items-center gap-[5px]" data-rating="2" :disabled="busy" @click="rate(2)">
-            <kbd>2</kbd><span class="rate-name">Hard</span><span class="rate-hint" v-if="!isPractice">shorter</span>
+            <kbd>2</kbd><span class="rate-name">Hard</span><span class="rate-hint" v-if="!isPractice && !retrying">shorter</span>
           </button>
           <button type="button" class="rate-btn rate-good flex flex-col items-center gap-[5px]" data-rating="3" :disabled="busy" @click="rate(3)">
-            <kbd>3</kbd><span class="rate-name">Good</span><span class="rate-hint" v-if="!isPractice">on time</span>
+            <kbd>3</kbd><span class="rate-name">Good</span><span class="rate-hint" v-if="!isPractice && !retrying">on time</span>
           </button>
           <button type="button" class="rate-btn rate-easy flex flex-col items-center gap-[5px]" data-rating="4" :disabled="busy" @click="rate(4)">
-            <kbd>4</kbd><span class="rate-name">Easy</span><span class="rate-hint" v-if="!isPractice">longer</span>
+            <kbd>4</kbd><span class="rate-name">Easy</span><span class="rate-hint" v-if="!isPractice && !retrying">longer</span>
           </button>
         </div>
 
