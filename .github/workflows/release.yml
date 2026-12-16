@@ -30,6 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           version: '2026.11.1'
@@ -51,11 +52,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           image="docker.io/${DOCKERHUB_IMAGE:-$DOCKERHUB_USERNAME/kvr}:$TAG"
+          existing=false
           if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
             [[ "$draft" == true ]] || { echo "Already published $TAG" >&2; exit 1; }
+            existing=true
+          fi
+          notes="$RUNNER_TEMP/release-notes.md"
+          bash scripts/release-notes.sh "$TAG" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > "$notes"
+          printf '\nContainer image: %s\n' "$image" >> "$notes"
+          if [[ "$existing" == true ]]; then
+            gh release edit "$TAG" --notes-file "$notes"
           else
-            gh release create "$TAG" --verify-tag --draft --title "KVR $TAG" \
-              --generate-notes --notes "Container image: $image"
+            gh release create "$TAG" --verify-tag --draft --title "KVR $TAG" --notes-file "$notes"
           fi
           gh release upload "$TAG" dist/kvr_"${TAG}"_*.tar.gz dist/SHA256SUMS --clobber
           docker buildx build --platform linux/amd64,linux/arm64 \

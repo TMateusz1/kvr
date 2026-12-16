@@ -22,6 +22,7 @@ jobs:
           mise run check
           CGO_ENABLED=1 go test -race ./...
           go mod verify
+          bash tests/release-notes.sh
       - name: Test the single binary in Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --no-fund --no-audit playwright@1.66.0

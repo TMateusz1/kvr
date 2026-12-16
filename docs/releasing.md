@@ -37,7 +37,7 @@ git push origin v1.2.3
 
 The example publishes a GitHub Release named **KVR v1.2.3** and a Docker Hub image named `<username>/kvr:v1.2.3`. The release contains SHA256SUMS and four archives for Linux and macOS on AMD64 and ARM64. Each archive contains one executable named `kvr`. macOS builds are not Developer ID signed or notarized. The multi-platform image contains the corresponding Linux executable from those same builds.
 
-The workflow creates a draft on GitHub, uploads verified assets, pushes the Docker manifest, then publishes the draft. The two services cannot publish atomically. If the push fails, fix the credentials or permissions and rerun the failed job for the same unchanged tag. It refreshes draft assets and refuses to replace a published release. If Docker succeeded and only final publication failed, verify the draft and publish it in GitHub. Never reuse a released tag for different code.
+The workflow creates a draft on GitHub, uploads verified assets, pushes the Docker manifest, then publishes the draft. Release notes list every commit from the previous published stable release up to and including the tagged commit. Each entry links the commit and shows its subject and author name. The first release covers the entire history. Baseline selection ignores drafts, prereleases and tags outside the `vMAJOR.MINOR.PATCH` form. Only releases whose commits are reachable from the tag qualify. The notes end with the container image reference. The two services cannot publish atomically. If the push fails, fix the credentials or permissions and rerun the failed job for the same unchanged tag. A rerun refreshes the draft notes and assets and refuses to replace a published release. If Docker succeeded and only final publication failed, verify the draft and publish it in GitHub. Never reuse a released tag for different code.
 
 ## Check locally without publishing
 
@@ -46,11 +46,12 @@ mise run check
 mise run smoke
 bash scripts/package.sh v0.0.0
 bash tests/release.sh v0.0.0
+bash tests/release-notes.sh
 docker buildx build --platform linux/amd64,linux/arm64 \
   --build-context binaries=dist/bin --output type=local,dest=dist/images .
 ```
 
-The local commands create no Git tag. All package output stays under ignored `dist/`. The regular Dockerfile also builds directly from source without the named context.
+The local commands create no Git tag in this repository. All package output stays under ignored `dist/`. The release notes test builds a throwaway repository in a temporary directory and works offline. The regular Dockerfile also builds directly from source without the named context.
 
 ## Deploy a pinned image
 
