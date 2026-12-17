@@ -71,7 +71,7 @@ Save [compose.yaml](compose.yaml) and [.env.example](.env.example) in the same f
 cp .env.example .env
 ```
 
-Open `.env` and uncomment `KVR_IMAGE=tmateusz/kvr:v0.8.2` to use the published image. Then start KVR and read the first-run password from the logs.
+Open `.env` and uncomment `KVR_IMAGE=tmateusz/kvr:v0.8.3` to use the published image. Then start KVR and read the first-run password from the logs.
 
 ```sh
 docker compose pull kvr
